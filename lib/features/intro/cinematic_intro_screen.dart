@@ -37,7 +37,8 @@ class _CinematicIntroScreenState extends State<CinematicIntroScreen>
 
   Future<void> _loadShaderAndPlay() async {
     try {
-      final program = await ui.FragmentProgram.fromAsset('shaders/ash_fog.frag');
+      final program =
+          await ui.FragmentProgram.fromAsset('shaders/ash_fog.frag');
       if (mounted) {
         setState(() => _fogProgram = program);
       }
@@ -58,8 +59,9 @@ class _CinematicIntroScreenState extends State<CinematicIntroScreen>
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 480),
-        pageBuilder: (_, __, ___) => const SovereignShell(),
-        transitionsBuilder: (_, animation, __, child) {
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const SovereignShell(),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
           final scale = Tween<double>(begin: 1.06, end: 1.0).animate(
             CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
           );
@@ -99,7 +101,7 @@ class _CinematicIntroScreenState extends State<CinematicIntroScreen>
             // Act 1: GLSL Shader Volumetric Fog (with pure gradient fallback)
             AnimatedBuilder(
               animation: _controller,
-              builder: (_, __) {
+              builder: (context, child) {
                 return CustomPaint(
                   painter: _AshFogPainter(
                     program: _fogProgram,
@@ -109,7 +111,7 @@ class _CinematicIntroScreenState extends State<CinematicIntroScreen>
               },
             ),
             // Act 2: Subtle rising ember particles (repaint isolated)
-            CustomPaint(painter: _EmberParticlesPainter(repaint: _controller)),
+            CustomPaint(painter: _EmberParticlesPainter(progress: _controller)),
             // Act 3: Crown emblem + metallic gleam title
             Center(
               child: Padding(
@@ -125,7 +127,8 @@ class _CinematicIntroScreenState extends State<CinematicIntroScreen>
                           'assets/icon/app_icon.png',
                           width: 112,
                           height: 112,
-                          errorBuilder: (_, __, ___) => const Icon(
+                          errorBuilder: (context, error, stackTrace) =>
+                              const Icon(
                             Icons.shield_rounded,
                             size: 88,
                             color: SovereignColors.gold,
@@ -135,7 +138,7 @@ class _CinematicIntroScreenState extends State<CinematicIntroScreen>
                       const SizedBox(height: 24),
                       AnimatedBuilder(
                         animation: _controller,
-                        builder: (_, child) {
+                        builder: (context, child) {
                           final slide = (_controller.value * 2.2) - 0.5;
                           return ShaderMask(
                             shaderCallback: (bounds) => LinearGradient(
@@ -172,7 +175,8 @@ class _CinematicIntroScreenState extends State<CinematicIntroScreen>
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 5,
-                            color: SovereignColors.goldLight.withValues(alpha: 0.85),
+                            color:
+                                SovereignColors.goldLight.withValues(alpha: 0.85),
                           ),
                         ),
                       ),
@@ -242,13 +246,15 @@ class _AshFogPainter extends CustomPainter {
 }
 
 class _EmberParticlesPainter extends CustomPainter {
-  _EmberParticlesPainter({required Listenable repaint}) : _progress = repaint, super(repaint: repaint);
+  _EmberParticlesPainter({required Animation<double> progress})
+      : _progress = progress,
+        super(repaint: progress);
 
-  final Listenable _progress;
+  final Animation<double> _progress;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = (_progress is Animation<double>) ? _progress.value : 0.0;
+    final t = _progress.value;
     final rng = Random(42);
     final paint = Paint()..style = PaintingStyle.fill;
     for (var i = 0; i < 22; i++) {
@@ -256,9 +262,14 @@ class _EmberParticlesPainter extends CustomPainter {
       final baseY = rng.nextDouble() * size.height;
       final speed = 60 + rng.nextDouble() * 140;
       final y = (baseY - t * speed) % size.height;
-      final alpha = (0.18 + rng.nextDouble() * 0.45) * sin(t * pi).clamp(0.0, 1.0);
+      final alpha =
+          (0.18 + rng.nextDouble() * 0.45) * sin(t * pi).clamp(0.0, 1.0);
       paint.color = SovereignColors.goldLight.withValues(alpha: alpha);
-      canvas.drawCircle(Offset(baseX, y < 0 ? y + size.height : y), 1.4 + rng.nextDouble() * 2.0, paint);
+      canvas.drawCircle(
+        Offset(baseX, y < 0 ? y + size.height : y),
+        1.4 + rng.nextDouble() * 2.0,
+        paint,
+      );
     }
   }
 
