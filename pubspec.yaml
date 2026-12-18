@@ -1,0 +1,34 @@
+name: sovereign_ash_and_crown
+description: "Sovereign: Ash & Crown — Zero-asset procedural medieval grand strategy game in Flutter."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  sqflite: ^2.4.2
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  flutter_native_splash: ^2.4.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/
+  shaders:
+    - shaders/ash_fog.frag
+
+flutter_native_splash:
+  color: "#0C0D10"
+  android_12:
+    color: "#0C0D10"
+    icon_background_color: "#0C0D10"
