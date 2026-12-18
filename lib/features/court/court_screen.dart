@@ -17,6 +17,15 @@ class CourtScreen extends ConsumerStatefulWidget {
 class _CourtScreenState extends ConsumerState<CourtScreen> {
   final Set<String> _equippedArtifacts = {'crown_embers'};
 
+  String? _artifactImage(String id) {
+    return switch (id) {
+      'crown_embers' => 'assets/images/crown_embers_artifact.jpg',
+      'blade_valen' => 'assets/images/blade_valen_artifact.jpg',
+      'sovereign_signet' => 'assets/images/compass_rose.jpg',
+      _ => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(gameControllerProvider);
@@ -42,22 +51,55 @@ class _CourtScreenState extends ConsumerState<CourtScreen> {
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Historical Age Banner
-          Card(
-            color: SovereignColors.gold.withValues(alpha: 0.14),
-            child: ListTile(
-              leading: const Icon(
-                Icons.hourglass_top_rounded,
-                color: SovereignColors.goldLight,
-              ),
-              title: Text(
-                '${age.name}  •  Year ${state.year}',
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              subtitle: Text(age.bonus),
+          // Live AAA Royal Throne Room Hero Banner
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Stack(
+              alignment: Alignment.bottomLeft,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Image.asset(
+                    'assets/images/throne_room_bg.jpg',
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: SovereignColors.slateElevated,
+                      child: const Center(
+                        child: Icon(
+                          Icons.workspace_premium_rounded,
+                          size: 48,
+                          color: SovereignColors.gold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.85),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: Text(
+                    '${age.name}  •  Year ${state.year}',
+                    style: const TextStyle(
+                      color: SovereignColors.goldLight,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -235,13 +277,30 @@ class _CourtScreenState extends ConsumerState<CourtScreen> {
           const SizedBox(height: 8),
           ...V5GrandExpansion.artifacts.map((art) {
             final eq = _equippedArtifacts.contains(art.id);
+            final img = _artifactImage(art.id);
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
-                leading: Icon(
-                  eq ? Icons.diamond_rounded : Icons.inventory_2_outlined,
-                  color: eq ? SovereignColors.goldLight : Colors.grey,
-                ),
+                leading: img != null
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.asset(
+                          img,
+                          width: 44,
+                          height: 44,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) => Icon(
+                            Icons.diamond_rounded,
+                            color: eq ? SovereignColors.goldLight : Colors.grey,
+                          ),
+                        ),
+                      )
+                    : Icon(
+                        eq
+                            ? Icons.diamond_rounded
+                            : Icons.inventory_2_outlined,
+                        color: eq ? SovereignColors.goldLight : Colors.grey,
+                      ),
                 title: Text('${art.name} [${art.rarity}]'),
                 subtitle: Text('${art.slot} • ${art.bonus}'),
                 trailing: FilledButton.tonal(
