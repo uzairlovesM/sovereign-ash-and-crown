@@ -59,7 +59,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
         final after = ref.read(gameControllerProvider);
         final victory = V2Systems.evaluateVictory(after);
         final newWar = after.wars.length > before.wars.length;
-        final storyDue = after.turn > 0 && after.turn % 4 == 0 && after.turn != _lastStoryTurn;
+        final storyDue =
+            after.turn > 0 && after.turn % 4 == 0 && after.turn != _lastStoryTurn;
         if (victory.achieved || newWar || storyDue) {
           _autoTimer?.cancel();
           setState(() => _autoTimer = null);
@@ -107,10 +108,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   width: double.infinity,
                   child: OutlinedButton(
                     onPressed: () {
+                      ref
+                          .read(gameControllerProvider.notifier)
+                          .applyStoryChoice(card.title, ch);
                       Navigator.of(ctx).pop();
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text('${ch.label}: ${ch.hint}'),
+                          content: Text('Applied — ${ch.label}: ${ch.hint}'),
                         ),
                       );
                     },
@@ -187,7 +191,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
         ),
         actions: [
           IconButton(
-            tooltip: _autoTimer != null ? 'Pause Auto-Advance' : 'Auto-Advance Seasons',
+            tooltip: _autoTimer != null
+                ? 'Pause Auto-Advance'
+                : 'Auto-Advance Seasons',
             icon: Icon(
               _autoTimer != null
                   ? Icons.pause_circle_filled_rounded
@@ -213,7 +219,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
               color: SovereignColors.gold.withValues(alpha: 0.22),
               child: Row(
                 children: [
-                  const Icon(Icons.emoji_events_rounded, color: SovereignColors.goldLight),
+                  const Icon(
+                    Icons.emoji_events_rounded,
+                    color: SovereignColors.goldLight,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -232,7 +241,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 StatPill(
                   icon: Icons.monetization_on_rounded,
                   label: 'Gold',
-                  value: '${player.treasury} (+${state.goldIncomeFor(player.id)})',
+                  value:
+                      '${player.treasury} (+${state.goldIncomeFor(player.id)})',
                   color: SovereignColors.gold,
                 ),
                 const SizedBox(width: 8),
@@ -259,7 +269,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
               ],
             ),
           ),
-          // 4-Mode Map Switcher
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
