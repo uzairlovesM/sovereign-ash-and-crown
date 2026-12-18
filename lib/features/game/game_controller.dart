@@ -12,6 +12,7 @@ import '../../domain/engine/v2_systems.dart';
 import '../../domain/models/chronicle_event.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/kingdom.dart';
+import '../../domain/models/province.dart';
 import '../../domain/models/treaty.dart';
 import '../../domain/models/war.dart';
 
