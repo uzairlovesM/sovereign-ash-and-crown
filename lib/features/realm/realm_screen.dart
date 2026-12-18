@@ -26,6 +26,9 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
     final owned = state.provincesOwnedBy(player.id);
     final goldNet = state.goldIncomeFor(player.id);
     final grainNet = state.grainIncomeFor(player.id) - owned.length * 8;
+    final avgUnrest = owned.isEmpty
+        ? 0
+        : (owned.fold<int>(0, (s, p) => s + p.unrest) / owned.length).round();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Realm, Council & Laws')),
@@ -38,7 +41,10 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Crown Treasury & Harvest', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    'Crown Treasury & Health',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -58,10 +64,12 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
                             : SovereignColors.crimson,
                       ),
                       _Metric(
-                        label: 'Prestige',
-                        value: '${player.prestige}',
-                        delta: '${owned.length} provinces',
-                        color: SovereignColors.goldLight,
+                        label: 'Avg Unrest',
+                        value: '$avgUnrest%',
+                        delta: 'Dread ${player.dread}',
+                        color: avgUnrest >= 50
+                            ? SovereignColors.crimson
+                            : SovereignColors.goldLight,
                       ),
                     ],
                   ),
@@ -76,7 +84,10 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Taxation & Royal Decrees', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    'Taxation & Royal Decrees',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     'Higher taxes boost gold yield but raise province unrest every season.',
@@ -86,12 +97,19 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
                   SegmentedButton<TaxLevel>(
                     segments: const [
                       ButtonSegment(value: TaxLevel.low, label: Text('Low (-4)')),
-                      ButtonSegment(value: TaxLevel.balanced, label: Text('Balanced')),
-                      ButtonSegment(value: TaxLevel.harsh, label: Text('Harsh (+7)')),
+                      ButtonSegment(
+                        value: TaxLevel.balanced,
+                        label: Text('Balanced'),
+                      ),
+                      ButtonSegment(
+                        value: TaxLevel.harsh,
+                        label: Text('Harsh (+7)'),
+                      ),
                     ],
                     selected: {player.taxLevel},
-                    onSelectionChanged: (set) =>
-                        ref.read(gameControllerProvider.notifier).setTaxLevel(set.first),
+                    onSelectionChanged: (set) => ref
+                        .read(gameControllerProvider.notifier)
+                        .setTaxLevel(set.first),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -101,15 +119,22 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
                       FilledButton.icon(
                         onPressed: player.treasury < 70
                             ? null
-                            : () => ref.read(gameControllerProvider.notifier).holdRoyalFeast(),
+                            : () => ref
+                                .read(gameControllerProvider.notifier)
+                                .holdRoyalFeast(),
                         icon: const Icon(Icons.celebration_rounded, size: 18),
                         label: const Text('Royal Banquet (70g)'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () {
+                          ref
+                              .read(gameControllerProvider.notifier)
+                              .punishRebels(pardon: true);
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Rebels pardoned — realm relations stabilized.'),
+                              content: Text(
+                                'Royal Amnesty granted (-14 unrest, +6 relations, -8 dread).',
+                              ),
                             ),
                           );
                         },
@@ -118,9 +143,14 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
                       ),
                       OutlinedButton.icon(
                         onPressed: () {
+                          ref
+                              .read(gameControllerProvider.notifier)
+                              .punishRebels(pardon: false);
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Traitors executed — Dread rises sharply across nobles.'),
+                              content: Text(
+                                'Traitors executed (+18 dread, -8 unrest, -8 relations).',
+                              ),
                             ),
                           );
                         },
@@ -134,7 +164,10 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          Text('Royal Council (4 Seats)', style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            'Royal Council (4 Seats)',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 8),
           ...CouncilRole.values.map((role) {
             final lvl = _councilLevels[role] ?? 1;
@@ -143,9 +176,15 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
               child: ListTile(
                 leading: CircleAvatar(
                   backgroundColor: SovereignColors.gold.withValues(alpha: 0.2),
-                  child: Text('L$lvl', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  child: Text(
+                    'L$lvl',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
-                title: Text(role.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                title: Text(
+                  role.title,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 subtitle: Text(role.bonusLabel),
                 trailing: FilledButton.tonal(
                   onPressed: lvl >= 5
@@ -153,7 +192,11 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
                       : () {
                           setState(() => _councilLevels[role] = lvl + 1);
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('${role.title} promoted to Level ${lvl + 1}!')),
+                            SnackBar(
+                              content: Text(
+                                '${role.title} promoted to Level ${lvl + 1}!',
+                              ),
+                            ),
                           );
                         },
                   child: Text(lvl >= 5 ? 'MAX' : 'Promote'),
@@ -162,7 +205,10 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
             );
           }),
           const SizedBox(height: 14),
-          Text('Royal Laws & Tech Tree', style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            'Royal Laws & Tech Tree (${V2Systems.laws.length} Laws)',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 8),
           ...V2Systems.laws.map((law) {
             final unlocked = _unlockedLaws.contains(law.id);
@@ -170,8 +216,11 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: Icon(
-                  unlocked ? Icons.check_circle_rounded : Icons.lock_outline_rounded,
-                  color: unlocked ? SovereignColors.emerald : SovereignColors.gold,
+                  unlocked
+                      ? Icons.check_circle_rounded
+                      : Icons.lock_outline_rounded,
+                  color:
+                      unlocked ? SovereignColors.emerald : SovereignColors.gold,
                 ),
                 title: Text('[${law.branch}] ${law.title}'),
                 subtitle: Text(law.effect),
@@ -183,7 +232,9 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
                             : () {
                                 setState(() => _unlockedLaws.add(law.id));
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Law enacted: ${law.title}!')),
+                                  SnackBar(
+                                    content: Text('Law enacted: ${law.title}!'),
+                                  ),
                                 );
                               },
                         child: Text('${law.prestigeCost} Prestige'),
@@ -192,14 +243,19 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
             );
           }),
           const SizedBox(height: 14),
-          Text('Your Provinces (${owned.length})', style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            'Your Provinces (${owned.length})',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 8),
           ...owned.map(
             (p) => Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 title: Text('${p.name}${p.isCapital ? ' ★' : ''}'),
-                subtitle: Text('Gold +${p.goldYield}  •  Grain +${p.grainYield}  •  Fort Lvl ${p.fortLevel}'),
+                subtitle: Text(
+                  'Gold +${p.goldYield}  •  Grain +${p.grainYield}  •  Fort Lvl ${p.fortLevel}',
+                ),
                 trailing: Text(
                   'Unrest ${p.unrest}%',
                   style: TextStyle(
