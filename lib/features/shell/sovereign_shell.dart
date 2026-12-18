@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../chronicle/chronicle_screen.dart';
 import '../court/court_screen.dart';
@@ -7,8 +8,8 @@ import '../intro/tutorial_overlay.dart';
 import '../map/map_screen.dart';
 import '../realm/realm_screen.dart';
 
-/// Responsive shell with persistent 1-tap Map navigation and automatic
-/// first-time-open luxury onboarding tutorial.
+/// Responsive shell with persistent 1-tap Map navigation, smooth fade/scale
+/// tab transitions, tactile haptics, and first-time onboarding tutorial.
 class SovereignShell extends StatefulWidget {
   const SovereignShell({super.key});
 
@@ -29,6 +30,12 @@ class _SovereignShellState extends State<SovereignShell> {
         TutorialOverlay.show(context);
       }
     });
+  }
+
+  void _selectTab(int next) {
+    if (next == _index) return;
+    HapticFeedback.selectionClick();
+    setState(() => _index = next);
   }
 
   static const _screens = <Widget>[
@@ -70,12 +77,32 @@ class _SovereignShellState extends State<SovereignShell> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 760;
+    final disableAnim = MediaQuery.disableAnimationsOf(context);
+
+    final content = disableAnim
+        ? IndexedStack(index: _index, children: _screens)
+        : AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.985, end: 1.0).animate(animation),
+                child: child,
+              ),
+            ),
+            child: KeyedSubtree(
+              key: ValueKey<int>(_index),
+              child: _screens[_index],
+            ),
+          );
 
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && _index != 0) {
-          setState(() => _index = 0);
+          _selectTab(0);
         }
       },
       child: Scaffold(
@@ -84,7 +111,7 @@ class _SovereignShellState extends State<SovereignShell> {
                 children: [
                   NavigationRail(
                     selectedIndex: _index,
-                    onDestinationSelected: (i) => setState(() => _index = i),
+                    onDestinationSelected: _selectTab,
                     labelType: NavigationRailLabelType.all,
                     destinations: const [
                       NavigationRailDestination(
@@ -115,17 +142,15 @@ class _SovereignShellState extends State<SovereignShell> {
                     ],
                   ),
                   const VerticalDivider(width: 1),
-                  Expanded(
-                    child: IndexedStack(index: _index, children: _screens),
-                  ),
+                  Expanded(child: content),
                 ],
               )
-            : IndexedStack(index: _index, children: _screens),
+            : content,
         bottomNavigationBar: wide
             ? null
             : NavigationBar(
                 selectedIndex: _index,
-                onDestinationSelected: (i) => setState(() => _index = i),
+                onDestinationSelected: _selectTab,
                 destinations: _destinations,
               ),
       ),
