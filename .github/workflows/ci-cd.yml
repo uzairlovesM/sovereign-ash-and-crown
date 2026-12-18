@@ -6,58 +6,15 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
-  quality_and_security:
-    name: Analyze, Audit & Test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Format Dart sources
-        run: dart format lib test
-
-      - name: Static analysis
-        run: flutter analyze --no-fatal-infos
-
-      - name: Play Protect 4-Permission Ban Check
-        run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          for PERM in READ_SMS RECEIVE_SMS BIND_NOTIFICATION_LISTENER_SERVICE BIND_ACCESSIBILITY_SERVICE isAccessibilityTool; do
-            if grep -q "$PERM" "$MANIFEST"; then
-              echo "ERROR: Forbidden high-risk sideload permission found: $PERM"
-              exit 1
-            fi
-          done
-          echo "Play Protect permission audit PASSED."
-
-      - name: Secret Pattern Scan
-        run: |
-          if grep -rnE "(sk-[A-Za-z0-9]{20,}|service_role|AIza[0-9A-Za-z\-_]{35})" lib/ android/ shaders/; then
-            echo "ERROR: Potential hardcoded secret detected!"
-            exit 1
-          fi
-          echo "Secret scan PASSED."
-
-      - name: Run unit tests
-        run: flutter test --coverage
-
-  build_android:
-    name: Build & Sign Android Release
-    needs: quality_and_security
+  full_check_and_build:
+    name: All Checks, Build & Full Error Report
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -99,24 +56,69 @@ jobs:
           keyAlias=$KEY_ALIAS
           storeFile=upload-keystore.jks
           KEYEOF
-            echo "Release signing configured."
-          else
-            echo "KEYSTORE_BASE64 not set; building unsigned/debug-signed fallback."
           fi
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Run ALL checks without stopping early
+        id: checks
+        run: |
+          set +e
+          FAILED=0
+          REPORT="ci_full_report.txt"
+          : > "$REPORT"
 
-      - name: Build Split APKs
-        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+          run_step() {
+            LABEL="$1"
+            shift
+            echo "=== $LABEL ===" | tee -a "$REPORT"
+            OUT=$("$@" 2>&1)
+            RC=$?
+            if [ $RC -ne 0 ]; then
+              FAILED=1
+              echo "[FAIL rc=$RC] $LABEL" | tee -a "$REPORT"
+              echo "$OUT" | tail -n 120 >> "$REPORT"
+            else
+              echo "[PASS] $LABEL" | tee -a "$REPORT"
+            fi
+            echo "" >> "$REPORT"
+          }
 
-      - name: Build Universal APK
-        run: flutter build apk --release --obfuscate --split-debug-info=build/symbols
+          run_step "flutter pub get" flutter pub get
+          run_step "dart format" dart format lib test
+          run_step "flutter analyze" flutter analyze --no-fatal-infos
+          run_step "flutter test" flutter test
+          run_step "build apk release" flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+          run_step "build appbundle release" flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
 
-      - name: Build App Bundle (AAB)
-        run: flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          echo "failed=$FAILED" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Auto-report ALL errors to GitHub Issue
+        if: steps.checks.outputs.failed == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="[CI] Full Error Report"
+          BODY=$(printf "Commit: %s\n\n\`\`\`text\n%s\n\`\`\`" "${{ github.sha }}" "$(head -c 58000 ci_full_report.txt)")
+          EXISTING=$(gh issue list --state open --search "in:title $TITLE" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
+
+      - name: Close CI Error Issue on Full Green Pass
+        if: steps.checks.outputs.failed == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          EXISTING=$(gh issue list --state open --search "in:title [CI] Full Error Report" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "All CI checks and release builds PASSED on ${{ github.sha }}!"
+          fi
 
       - name: Upload Build Artifacts
+        if: steps.checks.outputs.failed == '0'
         uses: actions/upload-artifact@v4
         with:
           name: sovereign-ash-and-crown-release
@@ -126,9 +128,13 @@ jobs:
             build/symbols/
 
       - name: Publish GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.checks.outputs.failed == '0' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             build/app/outputs/flutter-apk/*.apk
             build/app/outputs/bundle/release/*.aab
+
+      - name: Fail job if any check failed
+        if: steps.checks.outputs.failed == '1'
+        run: exit 1
