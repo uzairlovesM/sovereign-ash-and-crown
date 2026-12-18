@@ -1,0 +1,22 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+coverage/
+
+# Secrets & Keystores (NEVER COMMIT)
+.env
+*.jks
+*.keystore
+*.b64
+android/key.properties
+keystore_backup/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
