@@ -19,10 +19,10 @@ class AdviceItem {
 }
 
 enum GameLengthMode {
-  skirmish('Skirmish', '20 Seasons (~5 yrs) • Fast decisive reign'),
-  classic('Classic', '60 Seasons (~15 yrs) • Balanced empire arc'),
-  grand('Grand Chronicle', '120 Seasons (~30 yrs) • Multi-age epic'),
-  immortal('Immortal Dynasty', 'Endless • Rule through generations');
+  skirmish('Skirmish', '40 Seasons (~10 yrs) • Swift campaign'),
+  classic('Classic', '100 Seasons (~25 yrs) • Full rise of a crown'),
+  grand('Grand Chronicle', '200 Seasons (~50 yrs) • Multi-generation epic'),
+  immortal('Immortal Dynasty', 'Endless • Rule through centuries');
 
   const GameLengthMode(this.label, this.summary);
   final String label;
@@ -41,8 +41,9 @@ class TutorialStep {
   final String tip;
 }
 
-/// Real heuristic strategic intelligence engine that inspects the player's
-/// live GameState and produces concrete, prioritized advice.
+/// Immersive Court Whispers & Spy Dispatches (NO cheat-sheet hand-holding).
+/// Surfaces fog-of-war rumors from across the continent so the player reads
+/// the signs and makes their own master-strategist decisions.
 class RoyalAdvisorEngine {
   const RoyalAdvisorEngine._();
 
@@ -50,165 +51,122 @@ class RoyalAdvisorEngine {
     TutorialStep(
       title: 'I. Command the Living Atlas',
       body:
-          'Tap any province to inspect gold, grain, fort level, and exact unrest factors. Use the mode chips (Political, Unrest, Wealth, Biomes) to read the continent at a glance.',
+          'Tap any province to inspect gold, grain, fort level, and exact unrest factors. Switch overlays (Political, Unrest, Wealth, Biomes) to read the continent like a true cartographer.',
       tip: 'Pinch to zoom • Tap Play (▶) for auto-advance with crisis auto-pause.',
     ),
     TutorialStep(
       title: 'II. Balance Coin, Grain & Order',
       body:
-          'Seasons shift your harvests: Summer boosts gold, Autumn overflows granaries, and Winter cuts grain. Keep unrest low with Balanced taxes, Forts, Feasts, or Pardon/Execute decrees.',
-      tip: 'Watch Avg Unrest in Realm — above 78% sparks rebellion.',
+          'Seasons shift your harvests: Summer boosts gold, Autumn fills granaries, and Winter bites hard. Keep unrest in check through taxation, forts, royal banquets, or decrees.',
+      tip: 'Above 78% unrest can ignite rebellion across a province.',
     ),
     TutorialStep(
-      title: 'III. Transparent Diplomacy',
+      title: 'III. Living AI Realms',
       body:
-          'In Diplomacy, every Treaty displays a live Acceptance Score and exact breakdown before you sign. Trade Agreements send animated golden caravans across the map.',
-      tip: 'Ruler personalities matter: Greedy loves Tribute, Paranoid resists pacts.',
+          'Rival kingdoms think and act for themselves — adjusting taxes, fortifying borders, fighting AI vs AI wars, and launching counter-offensives during sieges.',
+      tip: 'Watch the Chronicle & Power Rankings as empires rise and fall.',
     ),
     TutorialStep(
-      title: 'IV. Tactical Wars & Espionage',
+      title: 'IV. Transparent Diplomacy & War',
       body:
-          'Wars use interactive Battle Decision Cards (Flank Charge, Hold Bridge, Night Raid) scaled by your ruler attributes. Use Spymaster ops to siphon gold or weaken borders first.',
-      tip: 'Check the Live Power Rankings leaderboard to pick vulnerable targets.',
+          'Every treaty previews its exact Acceptance Score before signing. Wars unfold through multi-season Battle Decision Cards scaled by your ruler attributes.',
+      tip: 'Use Spy Dispatches for rumors, then choose your own bold strategy.',
     ),
     TutorialStep(
-      title: 'V. Your Unique Destiny',
+      title: 'V. Your Unique Long Chronicle',
       body:
-          'Every world seed generates a fresh scenario, 2 World Mutators, a Kingdom Doctrine, and 3 Dynamic Ambitions. Tap the AI Advisor icon on the Map anytime for live tactical counsel.',
-      tip: 'Save up to 3 campaigns in Chronicle & chase Victory or the Hall of Sovereigns.',
+          'Every seed rolls a new scenario, 2 World Mutators, a Kingdom Doctrine, and 3 Dynamic Ambitions. Rule across generations until your dynasty claims Victory or the Hall of Sovereigns.',
+      tip: 'Save up to 3 campaigns in Chronicle at any time.',
     ),
   ];
 
   static List<AdviceItem> analyze(GameState state) {
-    final advice = <AdviceItem>[];
+    final dispatches = <AdviceItem>[];
     final player = state.playerKingdom;
     final owned = state.provincesOwnedBy(player.id);
     final grainNet = state.grainIncomeFor(player.id) - owned.length * 8;
-    final goldNet = state.goldIncomeFor(player.id);
 
-    // 1. Critical Famine Warning
-    if (player.grain <= 60 || grainNet < 0) {
-      final turnsLeft = grainNet < 0 ? (player.grain / (-grainNet)).ceil() : 99;
-      advice.add(
+    // Rumor 1: Internal grain whispers
+    if (player.grain <= 90 || grainNet < 0) {
+      dispatches.add(
         AdviceItem(
-          title: 'Granary Shortage Detected',
+          title: 'Granary Rumor',
           reason:
-              'Current grain is ${player.grain} (${grainNet >= 0 ? '+' : ''}$grainNet/season). Famine sparks +10 unrest across every province.',
-          actionHint: turnsLeft <= 4
-              ? 'CRITICAL: Only ~$turnsLeft seasons left! Annex a Plains province or cut expansion.'
-              : 'Prepare reserves before Winter (-12% grain harvest).',
+              'Bakers murmur that the capital cellars may not outlast a bitter frost.',
+          actionHint: 'Source: Steward Ledger (${player.grain} grain remaining)',
           severity: AdviceSeverity.critical,
         ),
       );
     }
 
-    // 2. Rebellion Hotspot Detection
-    final hotspots = List<Province>.from(owned.where((p) => p.unrest >= 52))
+    // Rumor 2: Local discontent whisper (no spoon-feeding instructions)
+    final hotspots = List<Province>.from(owned.where((p) => p.unrest >= 55))
       ..sort((a, b) => b.unrest.compareTo(a.unrest));
     if (hotspots.isNotEmpty) {
       final top = hotspots.first;
-      advice.add(
+      dispatches.add(
         AdviceItem(
-          title: 'Rebellion Risk in ${top.name} (${top.unrest}%)',
+          title: 'Whispers from ${top.name}',
           reason:
-              '${hotspots.length} province(s) show elevated unrest under ${player.taxLevel.name} taxes.',
-          actionHint: player.treasury >= 70
-              ? 'Host a Royal Banquet (70g), upgrade ${top.name} fort, or grant Amnesty.'
-              : 'Lower tax policy to Low (-4 unrest/season) immediately.',
-          severity: top.unrest >= 70
+              'Tavern-keepers report hushed gatherings beneath the walls after dusk.',
+          actionHint: 'Source: Local Watch (Unrest ${top.unrest}%)',
+          severity: top.unrest >= 72
               ? AdviceSeverity.critical
               : AdviceSeverity.strategy,
         ),
       );
     }
 
-    // 3. Active War Decision Alert
+    // Rumor 3: Active war front dispatch
     for (final w in state.wars) {
       if (w.pendingBattleTitle != null) {
         final enemyId =
             w.attackerId == player.id ? w.defenderId : w.attackerId;
         final enemy = state.kingdoms.firstWhere((k) => k.id == enemyId);
-        advice.add(
+        dispatches.add(
           AdviceItem(
-            title: 'Battle Awaits vs ${enemy.name}',
-            reason: 'Decision pending: ${w.pendingBattleTitle}.',
-            actionHint:
-                'Open Diplomacy now to pick your best tactical card based on War (${state.playerRuler.war}) or Intrigue (${state.playerRuler.intrigue}).',
+            title: 'Courier from the Front',
+            reason:
+                '${enemy.name} scouts were spotted advancing at dusk near the contested ridge.',
+            actionHint: 'Source: Field Marshal (${w.pendingBattleTitle})',
             severity: AdviceSeverity.critical,
           ),
         );
       }
     }
 
-    // 4. Weakest Rival Opportunity Scan
+    // Rumor 4: Distant rival movement (fog-of-war style)
     final rivals = state.kingdoms.where((k) => !k.isPlayer).toList();
-    if (rivals.isNotEmpty && state.wars.isEmpty) {
-      rivals.sort(
-        (a, b) => state
-            .provincesOwnedBy(a.id)
-            .length
-            .compareTo(state.provincesOwnedBy(b.id).length),
-      );
-      final weakest = rivals.first;
-      final weakCount = state.provincesOwnedBy(weakest.id).length;
-      if (weakCount > 0 && player.manpower >= 900) {
-        advice.add(
-          AdviceItem(
-            title: 'Expansion Target: ${weakest.name}',
-            reason:
-                'They hold only $weakCount province(s) while your manpower stands at ${player.manpower}.',
-            actionHint:
-                'Incite border unrest via Espionage first, then declare war to annex quickly.',
-            severity: AdviceSeverity.opportunity,
-          ),
-        );
-      }
-    }
-
-    // 5. High Treasury Investment Opportunity
-    if (player.treasury >= 240 && goldNet > 0) {
-      advice.add(
+    if (rivals.isNotEmpty) {
+      final idx = (state.turn + state.seed) % rivals.length;
+      final watched = rivals[idx];
+      final trend = switch (watched.personality) {
+        AiPersonality.expansionist => 'reportedly drilling fresh spearmen',
+        AiPersonality.greedy => 'quietly taxing river caravans',
+        AiPersonality.paranoid => 'reinforcing stone watchtowers along the pass',
+        AiPersonality.honorable => 'seeking sworn pacts with old houses',
+      };
+      dispatches.add(
         AdviceItem(
-          title: 'Treasury Surplus (${player.treasury}g)',
-          reason: 'Income is +$goldNet/season. Idle gold does not defend borders.',
-          actionHint:
-              'Raise a Great Monument, hire a Mercenary Company, or upgrade frontier forts.',
+          title: 'Shadow Dispatch: ${watched.name}',
+          reason: 'Merchants claim their court is $trend.',
+          actionHint: 'Source: Foreign Rumors • Relation ${watched.relationToPlayer}',
           severity: AdviceSeverity.opportunity,
         ),
       );
     }
 
-    // 6. Diplomatic Trade Opportunity
-    final treatyCount =
-        state.treaties.where((t) => t.involves(player.id)).length;
-    if (treatyCount < 2) {
-      final friendliest = List<Kingdom>.from(rivals)
-        ..sort((a, b) => b.relationToPlayer.compareTo(a.relationToPlayer));
-      if (friendliest.isNotEmpty) {
-        advice.add(
-          AdviceItem(
-            title: 'Trade Pact with ${friendliest.first.name}',
-            reason:
-                'You only have $treatyCount active treaty(ies). Trade agreements add +18 gold/season.',
-            actionHint:
-                'Their relation is ${friendliest.first.relationToPlayer}—best candidate for a profitable pact.',
-            severity: AdviceSeverity.strategy,
-          ),
-        );
-      }
-    }
-
-    if (advice.isEmpty) {
-      advice.add(
+    if (dispatches.isEmpty) {
+      dispatches.add(
         const AdviceItem(
-          title: 'Realm Stands Steady',
-          reason: 'No urgent crises detected across your provinces or borders.',
-          actionHint:
-              'Advance seasons to collect tribute, build Wonders, and pursue Dynamic Ambitions.',
+          title: 'Quiet Roads Across the Realm',
+          reason:
+              'Riders bring no urgent warnings from the marches this season.',
+          actionHint: 'Source: Royal Post • All borders calm',
           severity: AdviceSeverity.strategy,
         ),
       );
     }
-    return advice;
+    return dispatches;
   }
 }
