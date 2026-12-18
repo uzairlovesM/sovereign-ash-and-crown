@@ -33,9 +33,15 @@ class TreatyScorer {
     required bool alreadyAtWar,
   }) {
     final factors = <TreatyFactor>[
-      TreatyFactor('Base Reluctance', -18),
-      TreatyFactor('Relations (${target.relationToPlayer})', (target.relationToPlayer * 0.55).round()),
-      TreatyFactor('Diplomacy Skill (${playerRuler.diplomacy})', (playerRuler.diplomacy - 5) * 3),
+      const TreatyFactor('Base Reluctance', -18),
+      TreatyFactor(
+        'Relations (${target.relationToPlayer})',
+        (target.relationToPlayer * 0.55).round(),
+      ),
+      TreatyFactor(
+        'Diplomacy Skill (${playerRuler.diplomacy})',
+        (playerRuler.diplomacy - 5) * 3,
+      ),
     ];
 
     if (alreadyAtWar) {
