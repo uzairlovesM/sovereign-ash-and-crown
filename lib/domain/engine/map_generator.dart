@@ -48,12 +48,7 @@ class MapGenerator {
       var poly = _boundingBox();
       for (var j = 0; j < landSites.length; j++) {
         if (i == j) continue;
-        final clipped = _clipHalfPlane(poly, landSites[i], landSites[j]);
-        if (clipped.length < poly.length || _sharedBoundaryExists(clipped, landSites[i], landSites[j])) {
-          poly = clipped;
-        } else {
-          poly = clipped;
-        }
+        poly = _clipHalfPlane(poly, landSites[i], landSites[j]);
       }
       polygons.add(_insetAndNoise(poly, landSites[i], rng));
     }
@@ -207,13 +202,12 @@ class MapGenerator {
     const padY = 95.0;
     final cellW = (worldWidth - padX * 2) / cols;
     final cellH = (worldHeight - padY * 2) / rows;
-    final center = const Offset(worldWidth / 2, worldHeight / 2);
+    const center = Offset(worldWidth / 2, worldHeight / 2);
 
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         final px = padX + (c + 0.5) * cellW + rng.rangeDouble(-cellW * 0.28, cellW * 0.28);
         final py = padY + (r + 0.5) * cellH + rng.rangeDouble(-cellH * 0.28, cellH * 0.28);
-        // Sculpt organic island silhouette by trimming outer extreme corners
         final nx = (px - center.dx) / (worldWidth * 0.44);
         final ny = (py - center.dy) / (worldHeight * 0.44);
         final radial = sqrt(nx * nx + ny * ny);
@@ -285,8 +279,6 @@ class MapGenerator {
     }
     return out;
   }
-
-  static bool _sharedBoundaryExists(List<Offset> _, Offset __, Offset ___) => false;
 
   static List<Offset> _insetAndNoise(List<Offset> poly, Offset center, SeededRng rng) {
     if (poly.length < 3) return poly;
