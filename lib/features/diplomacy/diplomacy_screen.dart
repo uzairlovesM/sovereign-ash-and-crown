@@ -16,13 +16,92 @@ class DiplomacyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(gameControllerProvider);
+    final notifier = ref.read(gameControllerProvider.notifier);
     final rivals = state.kingdoms.where((k) => !k.isPlayer).toList();
+    final ranked = List<Kingdom>.from(state.kingdoms)
+      ..sort(
+        (a, b) =>
+            notifier.powerScoreFor(b.id).compareTo(notifier.powerScoreFor(a.id)),
+      );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Diplomacy, War & Espionage')),
+      appBar: AppBar(title: const Text('Diplomacy, War & Power')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          // Live Kingdom Power Rankings Leaderboard
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.leaderboard_rounded,
+                        color: SovereignColors.gold,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Realm Power Rankings',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ...List.generate(ranked.length, (i) {
+                    final k = ranked[i];
+                    final score = notifier.powerScoreFor(k.id);
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 24,
+                            child: Text(
+                              '#${i + 1}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: i == 0
+                                    ? SovereignColors.goldLight
+                                    : null,
+                              ),
+                            ),
+                          ),
+                          CoatOfArms(
+                            primaryColor: Color(k.colorValue),
+                            seed: k.crestSeed,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              k.isPlayer ? '${k.name} (YOU)' : k.name,
+                              style: TextStyle(
+                                fontWeight: k.isPlayer
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Text(
+                            '$score pts',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
           if (state.wars.isNotEmpty) ...[
             Text('Active Wars', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
@@ -83,7 +162,10 @@ class DiplomacyScreen extends ConsumerWidget {
                         ),
                         OutlinedButton.icon(
                           onPressed: () => _openSpySheet(context, k),
-                          icon: const Icon(Icons.visibility_off_rounded, size: 18),
+                          icon: const Icon(
+                            Icons.visibility_off_rounded,
+                            size: 18,
+                          ),
                           label: const Text('Espionage'),
                         ),
                         OutlinedButton.icon(
@@ -167,13 +249,12 @@ class _EspionageSheet extends ConsumerWidget {
                     onPressed: state.playerKingdom.treasury < op.cost
                         ? null
                         : () {
+                            final msg = ref
+                                .read(gameControllerProvider.notifier)
+                                .executeEspionage(target.id, op);
                             Navigator.of(context).pop();
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Agents dispatched: ${op.title} against ${target.name}!',
-                                ),
-                              ),
+                              SnackBar(content: Text(msg)),
                             );
                           },
                     child: Text('${op.cost}g'),
@@ -197,8 +278,9 @@ class _ActiveWarCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(gameControllerProvider);
     final prov = state.provinces.firstWhere((p) => p.id == war.targetProvinceId);
-    final enemyId =
-        war.attackerId == state.playerKingdomId ? war.defenderId : war.attackerId;
+    final enemyId = war.attackerId == state.playerKingdomId
+        ? war.defenderId
+        : war.attackerId;
     final enemy = state.kingdoms.firstWhere((k) => k.id == enemyId);
     final playerScore =
         war.attackerId == state.playerKingdomId ? war.warScore : -war.warScore;
