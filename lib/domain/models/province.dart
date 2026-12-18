@@ -29,8 +29,8 @@ class Province {
   final int population;
   final int goldYield;
   final int grainYield;
-  final int unrest; // 0..100
-  final int fortLevel; // 1..4
+  final int unrest;
+  final int fortLevel;
   final bool isCapital;
 
   Province copyWith({
@@ -63,7 +63,7 @@ class Province {
         'name': name,
         'cx': center.dx,
         'cy': center.dy,
-        'poly': polygon.map((p) => [p.dx, p.dy]).toList(),
+        'poly': polygon.map((p) => <double>[p.dx, p.dy]).toList(),
         'n': neighborIds,
         'biome': biome.name,
         'ownerId': ownerId,
@@ -76,12 +76,13 @@ class Province {
       };
 
   factory Province.fromJson(Map<String, dynamic> json) {
-    final rawPoly = (json['poly'] as List<dynamic>)
-        .map((e) => Offset(
-              ((e as List<dynamic>)[0] as num).toDouble(),
-              (e[1] as num).toDouble(),
-            ))
-        .toList();
+    final rawPoly = (json['poly'] as List<dynamic>).map((e) {
+      final pair = e as List<dynamic>;
+      return Offset(
+        (pair[0] as num).toDouble(),
+        (pair[1] as num).toDouble(),
+      );
+    }).toList();
     return Province(
       id: json['id'] as int,
       name: json['name'] as String,
