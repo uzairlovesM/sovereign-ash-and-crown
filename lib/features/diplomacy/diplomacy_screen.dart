@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/sovereign_theme.dart';
 import '../../core/widgets/coat_of_arms.dart';
 import '../../domain/engine/battle_resolver.dart';
+import '../../domain/engine/v2_systems.dart';
 import '../../domain/models/kingdom.dart';
 import '../../domain/models/treaty.dart';
 import '../../domain/models/war.dart';
@@ -18,7 +19,7 @@ class DiplomacyScreen extends ConsumerWidget {
     final rivals = state.kingdoms.where((k) => !k.isPlayer).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Diplomacy & Wars')),
+      appBar: AppBar(title: const Text('Diplomacy, War & Espionage')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -32,7 +33,9 @@ class DiplomacyScreen extends ConsumerWidget {
           const SizedBox(height: 8),
           ...rivals.map((k) {
             final provCount = state.provincesOwnedBy(k.id).length;
-            final hasTreaty = state.treaties.any((t) => t.involves(k.id) && t.involves(state.playerKingdomId));
+            final hasTreaty = state.treaties.any(
+              (t) => t.involves(k.id) && t.involves(state.playerKingdomId),
+            );
             return Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: Padding(
@@ -42,32 +45,51 @@ class DiplomacyScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        CoatOfArms(primaryColor: Color(k.colorValue), seed: k.crestSeed, size: 32),
+                        CoatOfArms(
+                          primaryColor: Color(k.colorValue),
+                          seed: k.crestSeed,
+                          size: 32,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(k.name, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                              Text('${k.personality.name.toUpperCase()} • $provCount provinces • Rel ${k.relationToPlayer}'),
+                              Text(
+                                k.name,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              Text(
+                                '${k.personality.name.toUpperCase()} • $provCount provinces • Rel ${k.relationToPlayer}',
+                              ),
                             ],
                           ),
                         ),
-                        if (hasTreaty)
-                          const Chip(label: Text('Treaty')),
+                        if (hasTreaty) const Chip(label: Text('Treaty')),
                       ],
                     ),
                     const SizedBox(height: 10),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
                         FilledButton.tonalIcon(
                           onPressed: () => _openTreatySheet(context, k),
                           icon: const Icon(Icons.description_rounded, size: 18),
-                          label: const Text('Negotiate Treaty'),
+                          label: const Text('Treaty'),
                         ),
-                        const SizedBox(width: 8),
                         OutlinedButton.icon(
-                          onPressed: () => ref.read(gameControllerProvider.notifier).declareWar(k.id),
+                          onPressed: () => _openSpySheet(context, k),
+                          icon: const Icon(Icons.visibility_off_rounded, size: 18),
+                          label: const Text('Espionage'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => ref
+                              .read(gameControllerProvider.notifier)
+                              .declareWar(k.id),
                           icon: const Icon(Icons.gavel_rounded, size: 18),
                           label: const Text('War'),
                         ),
@@ -91,6 +113,79 @@ class DiplomacyScreen extends ConsumerWidget {
       builder: (_) => _TreatyBuilderSheet(target: target),
     );
   }
+
+  void _openSpySheet(BuildContext context, Kingdom target) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => _EspionageSheet(target: target),
+    );
+  }
+}
+
+class _EspionageSheet extends ConsumerWidget {
+  const _EspionageSheet({required this.target});
+
+  final Kingdom target;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(gameControllerProvider);
+    final intrigue = state.playerRuler.intrigue;
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Spymaster Operations vs ${target.name}',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text('Your Ruler Intrigue: $intrigue (+${intrigue * 2}% chance)'),
+            const SizedBox(height: 12),
+            ...V2Systems.espionageOps.map((op) {
+              final pct = ((op.baseSuccessChance + intrigue * 0.02) * 100)
+                  .round()
+                  .clamp(25, 95);
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.visibility_off_rounded,
+                    color: SovereignColors.gold,
+                  ),
+                  title: Text('${op.title} ($pct% chance)'),
+                  subtitle: Text(op.summary),
+                  trailing: FilledButton.tonal(
+                    onPressed: state.playerKingdom.treasury < op.cost
+                        ? null
+                        : () {
+                            Navigator.of(context).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Agents dispatched: ${op.title} against ${target.name}!',
+                                ),
+                              ),
+                            );
+                          },
+                    child: Text('${op.cost}g'),
+                  ),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ActiveWarCard extends ConsumerWidget {
@@ -102,9 +197,11 @@ class _ActiveWarCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(gameControllerProvider);
     final prov = state.provinces.firstWhere((p) => p.id == war.targetProvinceId);
-    final enemyId = war.attackerId == state.playerKingdomId ? war.defenderId : war.attackerId;
+    final enemyId =
+        war.attackerId == state.playerKingdomId ? war.defenderId : war.attackerId;
     final enemy = state.kingdoms.firstWhere((k) => k.id == enemyId);
-    final playerScore = war.attackerId == state.playerKingdomId ? war.warScore : -war.warScore;
+    final playerScore =
+        war.attackerId == state.playerKingdomId ? war.warScore : -war.warScore;
 
     return Card(
       color: SovereignColors.crimson.withValues(alpha: 0.14),
@@ -116,7 +213,10 @@ class _ActiveWarCard extends ConsumerWidget {
           children: [
             Text(
               'War vs ${enemy.name} • Target: ${prov.name}',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
             Text('War Score: $playerScore / 100'),
@@ -130,7 +230,10 @@ class _ActiveWarCard extends ConsumerWidget {
               const SizedBox(height: 10),
               Text(
                 'Battle Decision: ${war.pendingBattleTitle}',
-                style: const TextStyle(fontWeight: FontWeight.w700, color: SovereignColors.goldLight),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: SovereignColors.goldLight,
+                ),
               ),
               const SizedBox(height: 6),
               ...BattleResolver.options.map(
@@ -147,7 +250,9 @@ class _ActiveWarCard extends ConsumerWidget {
                     },
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: Text('${opt.label} [${opt.riskTag}] — ${opt.manpowerCost} manpower'),
+                      child: Text(
+                        '${opt.label} [${opt.riskTag}] — ${opt.manpowerCost} manpower',
+                      ),
                     ),
                   ),
                 ),
@@ -166,7 +271,8 @@ class _TreatyBuilderSheet extends ConsumerStatefulWidget {
   final Kingdom target;
 
   @override
-  ConsumerState<_TreatyBuilderSheet> createState() => _TreatyBuilderSheetState();
+  ConsumerState<_TreatyBuilderSheet> createState() =>
+      _TreatyBuilderSheetState();
 }
 
 class _TreatyBuilderSheetState extends ConsumerState<_TreatyBuilderSheet> {
@@ -188,7 +294,10 @@ class _TreatyBuilderSheetState extends ConsumerState<_TreatyBuilderSheet> {
             children: [
               Text(
                 'Treaty with ${widget.target.name}',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
               Row(
@@ -198,7 +307,9 @@ class _TreatyBuilderSheetState extends ConsumerState<_TreatyBuilderSheet> {
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 16,
-                      color: score.willAccept ? SovereignColors.emerald : SovereignColors.crimson,
+                      color: score.willAccept
+                          ? SovereignColors.emerald
+                          : SovereignColors.crimson,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -231,7 +342,13 @@ class _TreatyBuilderSheetState extends ConsumerState<_TreatyBuilderSheet> {
                 spacing: 6,
                 runSpacing: 6,
                 children: score.factors
-                    .map((f) => Chip(label: Text('${f.label}: ${f.delta >= 0 ? '+' : ''}${f.delta}')))
+                    .map(
+                      (f) => Chip(
+                        label: Text(
+                          '${f.label}: ${f.delta >= 0 ? '+' : ''}${f.delta}',
+                        ),
+                      ),
+                    )
                     .toList(),
               ),
               const SizedBox(height: 12),
