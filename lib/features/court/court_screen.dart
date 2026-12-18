@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/sovereign_theme.dart';
 import '../../core/widgets/coat_of_arms.dart';
+import '../../domain/engine/v2_systems.dart';
 import '../game/game_controller.dart';
 
 class CourtScreen extends ConsumerWidget {
@@ -13,6 +14,7 @@ class CourtScreen extends ConsumerWidget {
     final state = ref.watch(gameControllerProvider);
     final player = state.playerKingdom;
     final ruler = state.playerRuler;
+    final epithet = V2Systems.epithetForRuler(ruler);
     final powerScore =
         ref.read(gameControllerProvider.notifier).powerScoreFor(player.id);
 
@@ -37,7 +39,7 @@ class CourtScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          ruler.name,
+                          '${ruler.name} $epithet',
                           style: Theme.of(context)
                               .textTheme
                               .titleMedium
