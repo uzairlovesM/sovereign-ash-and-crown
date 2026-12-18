@@ -7,8 +7,9 @@ import '../models/ruler.dart';
 import '../models/treaty.dart';
 import '../models/war.dart';
 
-/// Pure deterministic turn simulator: economy, unrest factors, rebellions,
-/// AI war/peace pressure, dynasty aging & succession, and legacy recording.
+/// Pure deterministic turn simulator: seasonal modifiers, economy, unrest
+/// factors, rebellions, AI war/peace pressure, dynasty aging & succession,
+/// and dynamic world events.
 class SimulationEngine {
   const SimulationEngine._();
 
@@ -18,15 +19,25 @@ class SimulationEngine {
     final nextTurn = state.turn + 1;
     final rng = SeededRng(state.seed + nextTurn * 31);
     final newYear = 1142 + (nextTurn ~/ 4);
-    final newSeason = _seasons[nextTurn % 4];
+    final seasonIdx = nextTurn % 4;
+    final newSeason = _seasons[seasonIdx];
     final newChronicles = List<ChronicleEvent>.from(state.chronicles);
     final newLegacy = List<LegacyRecord>.from(state.legacy);
 
-    // 1. Update kingdom resources
+    // Seasonal economic multipliers
+    final seasonGoldMult = seasonIdx == 1 ? 1.10 : 1.0; // Summer Trade
+    final seasonGrainMult = switch (seasonIdx) {
+      0 => 1.10, // Spring Planting
+      2 => 1.15, // Autumn Harvest
+      3 => 0.88, // Winter Frost
+      _ => 1.0,
+    };
+
+    // 1. Update kingdom resources with seasonal curves
     var kingdoms = state.kingdoms.map((k) {
-      final goldDelta = state.goldIncomeFor(k.id);
-      final grainDelta =
-          state.grainIncomeFor(k.id) - state.provincesOwnedBy(k.id).length * 8;
+      final goldDelta = (state.goldIncomeFor(k.id) * seasonGoldMult).round();
+      final grainDelta = (state.grainIncomeFor(k.id) * seasonGrainMult).round() -
+          state.provincesOwnedBy(k.id).length * 8;
       final manpowerGain = state.provincesOwnedBy(k.id).length * 55;
       return k.copyWith(
         treasury: (k.treasury + goldDelta).clamp(0, 999999),
@@ -35,7 +46,7 @@ class SimulationEngine {
       );
     }).toList();
 
-    // 2. Update province unrest (transparent tax & famine rules)
+    // 2. Update province unrest (transparent tax, dread deterrence & famine)
     final playerK = kingdoms.firstWhere((k) => k.id == state.playerKingdomId);
     final taxUnrest = switch (playerK.taxLevel) {
       TaxLevel.low => -4,
@@ -43,6 +54,7 @@ class SimulationEngine {
       TaxLevel.harsh => 7,
     };
     final faminePenalty = playerK.grain <= 0 ? 10 : 0;
+    final dreadRelief = playerK.dread >= 50 ? -2 : 0;
 
     var provinces = state.provinces.map((p) {
       if (p.ownerId != state.playerKingdomId) {
@@ -50,7 +62,7 @@ class SimulationEngine {
       }
       final fortRelief = -p.fortLevel;
       final delta =
-          taxUnrest + faminePenalty + fortRelief + rng.rangeInt(-1, 2);
+          taxUnrest + faminePenalty + fortRelief + dreadRelief + rng.rangeInt(-1, 2);
       return p.copyWith(unrest: p.unrest + delta);
     }).toList();
 
@@ -69,7 +81,7 @@ class SimulationEngine {
           season: newSeason,
           title: 'Unrest Erupts in ${targetProv.name}',
           summary:
-              'High unrest (${targetProv.unrest}%) sparked a local uprising. Lower taxes, hold a feast, or upgrade the fort to restore order.',
+              'High unrest (${targetProv.unrest}%) sparked a local uprising. Use Realm decrees (Pardon/Execute), lower taxes, or upgrade forts.',
           tone: EventTone.danger,
         ),
       );
@@ -92,20 +104,17 @@ class SimulationEngine {
     // 5. Progress active wars & generate battle prompts
     var wars = state.wars.map((w) {
       if (w.pendingBattleTitle == null && rng.chance(0.65)) {
-        final target =
-            provinces.firstWhere((p) => p.id == w.targetProvinceId);
+        final target = provinces.firstWhere((p) => p.id == w.targetProvinceId);
         return w.copyWith(pendingBattleTitle: 'Skirmish at ${target.name}');
       }
       return w;
     }).toList();
 
-    // Resolve completed wars (warScore >= 100 or <= -100)
     final remainingWars = <WarState>[];
     for (final w in wars) {
       if (w.warScore >= 100 || w.warScore <= -100) {
         final winnerId = w.warScore >= 100 ? w.attackerId : w.defenderId;
-        final target =
-            provinces.firstWhere((p) => p.id == w.targetProvinceId);
+        final target = provinces.firstWhere((p) => p.id == w.targetProvinceId);
         provinces = provinces
             .map(
               (p) => p.id == target.id
@@ -233,25 +242,35 @@ class SimulationEngine {
       }
     }
 
-    // 8. Periodic flavor storyline event
-    if (nextTurn % 5 == 0) {
+    // 8. Rich dynamic world events every 3 seasons
+    if (nextTurn % 3 == 0) {
       final flavor = rng.pick([
         (
           'Merchant Caravan Arrives',
-          'Silk traders pay toll at your gates (+45 Gold).',
+          'Silk traders pay toll at your gates (+55 Gold).',
           EventTone.triumph,
-          45,
-        ),
-        (
-          'Bountiful Harvest',
-          'Granaries brim before winter frost (+40 Grain).',
-          EventTone.triumph,
+          55,
           0,
         ),
         (
-          'Court Whisper',
-          'A rival envoy probed your council for weakness.',
+          'Bountiful Harvest',
+          'Granaries brim before winter frost (+50 Grain).',
+          EventTone.triumph,
+          0,
+          50,
+        ),
+        (
+          'Bard Sings of Your Reign',
+          'Travelers spread legends of House Valen across foreign taverns (+12 Prestige).',
           EventTone.diplomacy,
+          0,
+          0,
+        ),
+        (
+          'Smugglers Apprehended',
+          'Border wardens seize contraband coin at dusk (+40 Gold).',
+          EventTone.triumph,
+          40,
           0,
         ),
       ]);
@@ -267,11 +286,15 @@ class SimulationEngine {
           tone: flavor.$3,
         ),
       );
-      if (flavor.$4 > 0) {
+      if (flavor.$4 > 0 || flavor.$5 > 0) {
         kingdoms = kingdoms
             .map(
-              (k) =>
-                  k.isPlayer ? k.copyWith(treasury: k.treasury + flavor.$4) : k,
+              (k) => k.isPlayer
+                  ? k.copyWith(
+                      treasury: k.treasury + flavor.$4,
+                      grain: k.grain + flavor.$5,
+                    )
+                  : k,
             )
             .toList();
       }
@@ -307,6 +330,7 @@ class SimulationEngine {
         label: 'Fort Garrison (Lvl ${province.fortLevel})',
         delta: -province.fortLevel,
       ),
+      if (owner.dread >= 50) (label: 'High Dread Deterrence', delta: -2),
       if (owner.grain <= 0) (label: 'Granary Famine', delta: 10),
     ];
   }
