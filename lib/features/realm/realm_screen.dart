@@ -38,6 +38,55 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          // Live AAA Royal Treasury Vault Hero Banner
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Stack(
+              alignment: Alignment.bottomLeft,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Image.asset(
+                    'assets/images/realm_treasury.jpg',
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: SovereignColors.slateElevated,
+                      child: const Center(
+                        child: Icon(
+                          Icons.account_balance_rounded,
+                          size: 48,
+                          color: SovereignColors.gold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.85),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: Text(
+                    'Royal Exchequer  •  ${player.treasury}g (+$goldNet/season)',
+                    style: const TextStyle(
+                      color: SovereignColors.goldLight,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -178,7 +227,9 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: Icon(
-                  built ? Icons.account_balance_rounded : Icons.construction_rounded,
+                  built
+                      ? Icons.account_balance_rounded
+                      : Icons.construction_rounded,
                   color: built ? SovereignColors.goldLight : Colors.grey,
                 ),
                 title: Text('[${m.tierLabel}] ${m.name}'),
