@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/sovereign_theme.dart';
 import '../../domain/engine/v2_systems.dart';
+import '../../domain/engine/v5_grand_expansion.dart';
 import '../../domain/models/kingdom.dart';
 import '../game/game_controller.dart';
 
@@ -15,6 +16,8 @@ class RealmScreen extends ConsumerStatefulWidget {
 
 class _RealmScreenState extends ConsumerState<RealmScreen> {
   final Set<String> _unlockedLaws = {};
+  final Set<String> _builtMonuments = {};
+  final Set<String> _hiredMercs = {};
   final Map<CouncilRole, int> _councilLevels = {
     for (final role in CouncilRole.values) role: 1,
   };
@@ -31,7 +34,7 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
         : (owned.fold<int>(0, (s, p) => s + p.unrest) / owned.length).round();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Realm, Council & Laws')),
+      appBar: AppBar(title: const Text('Realm, Wonders & Armies')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -165,6 +168,78 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
           ),
           const SizedBox(height: 14),
           Text(
+            'Great Monuments & Wonders (${_builtMonuments.length}/${V5GrandExpansion.monuments.length})',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          ...V5GrandExpansion.monuments.map((m) {
+            final built = _builtMonuments.contains(m.id);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(
+                  built ? Icons.account_balance_rounded : Icons.construction_rounded,
+                  color: built ? SovereignColors.goldLight : Colors.grey,
+                ),
+                title: Text('[${m.tierLabel}] ${m.name}'),
+                subtitle: Text(m.bonus),
+                trailing: built
+                    ? const Chip(label: Text('Built'))
+                    : FilledButton.tonal(
+                        onPressed: player.treasury < m.goldCost
+                            ? null
+                            : () {
+                                setState(() => _builtMonuments.add(m.id));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Wonder raised: ${m.name}!'),
+                                  ),
+                                );
+                              },
+                        child: Text('${m.goldCost}g'),
+                      ),
+              ),
+            );
+          }),
+          const SizedBox(height: 14),
+          Text(
+            'Mercenary Companies (${_hiredMercs.length}/${V5GrandExpansion.mercenaries.length} Hired)',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          ...V5GrandExpansion.mercenaries.map((mc) {
+            final hired = _hiredMercs.contains(mc.id);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(
+                  Icons.security_rounded,
+                  color: hired ? SovereignColors.emerald : SovereignColors.crimson,
+                ),
+                title: Text('${mc.name} (+${mc.manpowerBoost} troops)'),
+                subtitle: Text('${mc.origin} • ${mc.warNote}'),
+                trailing: hired
+                    ? const Chip(label: Text('Active'))
+                    : FilledButton.tonal(
+                        onPressed: player.treasury < mc.cost
+                            ? null
+                            : () {
+                                setState(() => _hiredMercs.add(mc.id));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      '${mc.name} joined your war banner!',
+                                    ),
+                                  ),
+                                );
+                              },
+                        child: Text('${mc.cost}g'),
+                      ),
+              ),
+            );
+          }),
+          const SizedBox(height: 14),
+          Text(
             'Royal Council (4 Seats)',
             style: Theme.of(context).textTheme.titleMedium,
           ),
@@ -244,7 +319,7 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
           }),
           const SizedBox(height: 14),
           Text(
-            'Your Provinces (${owned.length})',
+            'Your Provinces & Trade Goods (${owned.length})',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
@@ -254,7 +329,7 @@ class _RealmScreenState extends ConsumerState<RealmScreen> {
               child: ListTile(
                 title: Text('${p.name}${p.isCapital ? ' ★' : ''}'),
                 subtitle: Text(
-                  'Gold +${p.goldYield}  •  Grain +${p.grainYield}  •  Fort Lvl ${p.fortLevel}',
+                  '${V5GrandExpansion.tradeGoodForProvince(p.id)} • Gold +${p.goldYield} • Grain +${p.grainYield} • Fort Lvl ${p.fortLevel}',
                 ),
                 trailing: Text(
                   'Unrest ${p.unrest}%',
