@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import '../chronicle/chronicle_screen.dart';
 import '../court/court_screen.dart';
 import '../diplomacy/diplomacy_screen.dart';
+import '../intro/tutorial_overlay.dart';
 import '../map/map_screen.dart';
 import '../realm/realm_screen.dart';
 
-/// Responsive shell with persistent 1-tap Map navigation
-/// (directly solving Clovis's back-button navigation complaint).
+/// Responsive shell with persistent 1-tap Map navigation and automatic
+/// first-time-open luxury onboarding tutorial.
 class SovereignShell extends StatefulWidget {
   const SovereignShell({super.key});
 
@@ -17,6 +18,18 @@ class SovereignShell extends StatefulWidget {
 
 class _SovereignShellState extends State<SovereignShell> {
   int _index = 0;
+  bool _shownTutorial = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_shownTutorial && mounted) {
+        _shownTutorial = true;
+        TutorialOverlay.show(context);
+      }
+    });
+  }
 
   static const _screens = <Widget>[
     MapScreen(),
@@ -27,11 +40,31 @@ class _SovereignShellState extends State<SovereignShell> {
   ];
 
   static const _destinations = <NavigationDestination>[
-    NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map_rounded), label: 'Map'),
-    NavigationDestination(icon: Icon(Icons.account_balance_outlined), selectedIcon: Icon(Icons.account_balance_rounded), label: 'Realm'),
-    NavigationDestination(icon: Icon(Icons.workspace_premium_outlined), selectedIcon: Icon(Icons.workspace_premium_rounded), label: 'Court'),
-    NavigationDestination(icon: Icon(Icons.handshake_outlined), selectedIcon: Icon(Icons.handshake_rounded), label: 'Diplomacy'),
-    NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book_rounded), label: 'Chronicle'),
+    NavigationDestination(
+      icon: Icon(Icons.map_outlined),
+      selectedIcon: Icon(Icons.map_rounded),
+      label: 'Map',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.account_balance_outlined),
+      selectedIcon: Icon(Icons.account_balance_rounded),
+      label: 'Realm',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.workspace_premium_outlined),
+      selectedIcon: Icon(Icons.workspace_premium_rounded),
+      label: 'Court',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.handshake_outlined),
+      selectedIcon: Icon(Icons.handshake_rounded),
+      label: 'Diplomacy',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.menu_book_outlined),
+      selectedIcon: Icon(Icons.menu_book_rounded),
+      label: 'Chronicle',
+    ),
   ];
 
   @override
@@ -40,7 +73,7 @@ class _SovereignShellState extends State<SovereignShell> {
 
     return PopScope(
       canPop: _index == 0,
-      onPopInvokedWithResult: (didPop, _) {
+      onPopInvokedWithResult: (didPop, result) {
         if (!didPop && _index != 0) {
           setState(() => _index = 0);
         }
@@ -54,15 +87,37 @@ class _SovereignShellState extends State<SovereignShell> {
                     onDestinationSelected: (i) => setState(() => _index = i),
                     labelType: NavigationRailLabelType.all,
                     destinations: const [
-                      NavigationRailDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map_rounded), label: Text('Map')),
-                      NavigationRailDestination(icon: Icon(Icons.account_balance_outlined), selectedIcon: Icon(Icons.account_balance_rounded), label: Text('Realm')),
-                      NavigationRailDestination(icon: Icon(Icons.workspace_premium_outlined), selectedIcon: Icon(Icons.workspace_premium_rounded), label: Text('Court')),
-                      NavigationRailDestination(icon: Icon(Icons.handshake_outlined), selectedIcon: Icon(Icons.handshake_rounded), label: Text('Diplomacy')),
-                      NavigationRailDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book_rounded), label: Text('Chronicle')),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.map_outlined),
+                        selectedIcon: Icon(Icons.map_rounded),
+                        label: Text('Map'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.account_balance_outlined),
+                        selectedIcon: Icon(Icons.account_balance_rounded),
+                        label: Text('Realm'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.workspace_premium_outlined),
+                        selectedIcon: Icon(Icons.workspace_premium_rounded),
+                        label: Text('Court'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.handshake_outlined),
+                        selectedIcon: Icon(Icons.handshake_rounded),
+                        label: Text('Diplomacy'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.menu_book_outlined),
+                        selectedIcon: Icon(Icons.menu_book_rounded),
+                        label: Text('Chronicle'),
+                      ),
                     ],
                   ),
                   const VerticalDivider(width: 1),
-                  Expanded(child: IndexedStack(index: _index, children: _screens)),
+                  Expanded(
+                    child: IndexedStack(index: _index, children: _screens),
+                  ),
                 ],
               )
             : IndexedStack(index: _index, children: _screens),
