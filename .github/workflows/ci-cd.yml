@@ -102,7 +102,7 @@ jobs:
           try:
             from PIL import Image, ImageDraw
           except ImportError:
-            os.system("pip install -q pillow")
+            os.system("sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil")
             from PIL import Image, ImageDraw
 
           src = None
