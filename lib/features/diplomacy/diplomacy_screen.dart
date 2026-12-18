@@ -9,6 +9,7 @@ import '../../domain/models/kingdom.dart';
 import '../../domain/models/treaty.dart';
 import '../../domain/models/war.dart';
 import '../game/game_controller.dart';
+import 'tactical_war_sheet.dart';
 
 class DiplomacyScreen extends ConsumerWidget {
   const DiplomacyScreen({super.key});
@@ -29,7 +30,6 @@ class DiplomacyScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Live AAA Siege Battle Hero Banner
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: Stack(
@@ -80,7 +80,6 @@ class DiplomacyScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          // Live Kingdom Power Rankings Leaderboard
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -359,10 +358,16 @@ class _ActiveWarCard extends ConsumerWidget {
               minHeight: 8,
               borderRadius: BorderRadius.circular(6),
             ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: () => TacticalWarSheet.show(context, war),
+              icon: const Icon(Icons.security_rounded, size: 18),
+              label: const Text('Open Tactical War Room'),
+            ),
             if (war.pendingBattleTitle != null) ...[
               const SizedBox(height: 10),
               Text(
-                'Battle Decision: ${war.pendingBattleTitle}',
+                'Quick Clash: ${war.pendingBattleTitle}',
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   color: SovereignColors.goldLight,
