@@ -123,6 +123,13 @@ class V2Systems {
       prestigeCost: 90,
     ),
     RoyalLaw(
+      id: 'royal_roads',
+      branch: 'Civic',
+      title: 'Paved Imperial Roads',
+      effect: '+10% realm-wide caravan income',
+      prestigeCost: 130,
+    ),
+    RoyalLaw(
       id: 'heavy_lancers',
       branch: 'Warfare',
       title: 'Heavy Lancers Order',
@@ -137,6 +144,13 @@ class V2Systems {
       prestigeCost: 110,
     ),
     RoyalLaw(
+      id: 'siege_corps',
+      branch: 'Warfare',
+      title: 'Royal Siege Engineers',
+      effect: 'Faster province conquest in wars',
+      prestigeCost: 145,
+    ),
+    RoyalLaw(
       id: 'royal_envoys',
       branch: 'Statecraft',
       title: 'Sworn Royal Envoys',
@@ -149,6 +163,13 @@ class V2Systems {
       title: 'Sovereign Iron Edicts',
       effect: 'Doubles Dread deterrence vs rebels',
       prestigeCost: 100,
+    ),
+    RoyalLaw(
+      id: 'imperial_chronicle',
+      branch: 'Statecraft',
+      title: 'Grand Imperial Archive',
+      effect: '+15% dynasty legacy score at succession',
+      prestigeCost: 140,
     ),
   ];
 
@@ -173,6 +194,20 @@ class V2Systems {
       cost: 55,
       summary: 'Forge ancient charters (+25 Prestige & war justification).',
       baseSuccessChance: 0.58,
+    ),
+    EspionageOp(
+      id: 'sabotage_granaries',
+      title: 'Sabotage Granaries',
+      cost: 50,
+      summary: 'Torch rival storehouses to destabilize their provinces (+18 unrest).',
+      baseSuccessChance: 0.56,
+    ),
+    EspionageOp(
+      id: 'bribe_guard',
+      title: 'Bribe Captain of the Guard',
+      cost: 65,
+      summary: 'Extract tribute & court secrets (+95 Gold & +10 Prestige).',
+      baseSuccessChance: 0.52,
     ),
   ];
 
@@ -271,7 +306,158 @@ class V2Systems {
         ),
       ],
     ),
+    StorylineCard(
+      id: 'harbor_plague',
+      title: 'Fever at the Port Gates',
+      body:
+          'Merchant sailors arrive coughing black bile. Closing the harbor protects the people but strangles customs revenue.',
+      choices: [
+        StoryChoice(
+          id: 'quarantine',
+          label: 'Seal the Harbor',
+          hint: '-50 Gold, +18 Prestige, -9 Unrest',
+          goldDelta: -50,
+          prestigeDelta: 18,
+          unrestDelta: -9,
+          dreadDelta: 0,
+          statCheckLabel: 'LEARNING',
+        ),
+        StoryChoice(
+          id: 'keep_open',
+          label: 'Keep Trade Flowing',
+          hint: '+65 Gold, +12 Unrest',
+          goldDelta: 65,
+          prestigeDelta: -8,
+          unrestDelta: 12,
+          dreadDelta: 6,
+          statCheckLabel: 'ECONOMY',
+        ),
+      ],
+    ),
+    StorylineCard(
+      id: 'tournament_ashes',
+      title: 'Tournament of Ashes',
+      body:
+          'Knights from six realms gather beneath your banners to joust for honor. Sponsor the grand prize to rally loyalty and prestige.',
+      choices: [
+        StoryChoice(
+          id: 'grand_tourney',
+          label: 'Host the Grand Joust',
+          hint: '-65 Gold, +40 Prestige, -10 Unrest',
+          goldDelta: -65,
+          prestigeDelta: 40,
+          unrestDelta: -10,
+          dreadDelta: 0,
+          statCheckLabel: 'DIPLOMACY',
+        ),
+        StoryChoice(
+          id: 'modest_melee',
+          label: 'Collect Entry Fees Only',
+          hint: '+45 Gold, +6 Prestige',
+          goldDelta: 45,
+          prestigeDelta: 6,
+          unrestDelta: 2,
+          dreadDelta: 0,
+          statCheckLabel: 'ECONOMY',
+        ),
+      ],
+    ),
+    StorylineCard(
+      id: 'black_market_relic',
+      title: 'The Shattered Signet Relic',
+      body:
+          'A hooded peddler offers an obsidian signet ring allegedly forged for the First High King. Genuine relic or cunning trap?',
+      choices: [
+        StoryChoice(
+          id: 'buy_relic',
+          label: 'Purchase the Signet',
+          hint: '-80 Gold, +48 Prestige, +8 Dread',
+          goldDelta: -80,
+          prestigeDelta: 48,
+          unrestDelta: 0,
+          dreadDelta: 8,
+          statCheckLabel: 'LEARNING',
+        ),
+        StoryChoice(
+          id: 'seize_relic',
+          label: 'Arrest the Peddler & Seize It',
+          hint: '+25 Prestige, +14 Dread, +5 Unrest',
+          goldDelta: 0,
+          prestigeDelta: 25,
+          unrestDelta: 5,
+          dreadDelta: 14,
+          statCheckLabel: 'INTRIGUE',
+        ),
+      ],
+    ),
+    StorylineCard(
+      id: 'mercenary_ultimatum',
+      title: 'Free Company Ultimatum',
+      body:
+          'A veteran sellsword captain demands a retainer to guard the frontier — or threatens to sell his blades to your closest rival.',
+      choices: [
+        StoryChoice(
+          id: 'hire_company',
+          label: 'Hire the Free Company',
+          hint: '-55 Gold, +18 Prestige, -6 Unrest',
+          goldDelta: -55,
+          prestigeDelta: 18,
+          unrestDelta: -6,
+          dreadDelta: 5,
+          statCheckLabel: 'WAR',
+        ),
+        StoryChoice(
+          id: 'call_bluff',
+          label: 'Dismiss Him with Cold Steel',
+          hint: '+12 Dread, +4 Unrest',
+          goldDelta: 0,
+          prestigeDelta: 8,
+          unrestDelta: 4,
+          dreadDelta: 12,
+          statCheckLabel: 'INTRIGUE',
+        ),
+      ],
+    ),
+    StorylineCard(
+      id: 'heretic_prophet',
+      title: 'Prophet of the Embers',
+      body:
+          'A charismatic preacher warns the realm that the old crowns will burn unless the nobles share grain with the poor.',
+      choices: [
+        StoryChoice(
+          id: 'debate_prophet',
+          label: 'Debate Publicly & Donate Grain',
+          hint: '-30 Gold, +26 Prestige, -10 Unrest',
+          goldDelta: -30,
+          prestigeDelta: 26,
+          unrestDelta: -10,
+          dreadDelta: -4,
+          statCheckLabel: 'LEARNING',
+        ),
+        StoryChoice(
+          id: 'silence_prophet',
+          label: 'Silence the Preacher',
+          hint: '+18 Dread, +8 Unrest',
+          goldDelta: 0,
+          prestigeDelta: 4,
+          unrestDelta: 8,
+          dreadDelta: 18,
+          statCheckLabel: 'WAR',
+        ),
+      ],
+    ),
   ];
+
+  static String epithetForRuler(Ruler ruler) {
+    final stats = [
+      (label: 'the Golden', val: ruler.economy),
+      (label: 'the Iron', val: ruler.war),
+      (label: 'the Shadow', val: ruler.intrigue),
+      (label: 'the Wise', val: ruler.learning),
+      (label: 'the Silver-Tongued', val: ruler.diplomacy),
+    ]..sort((a, b) => b.val.compareTo(a.val));
+    return stats.first.label;
+  }
 
   static StorylineCard pickStoryForTurn(int turn, Ruler ruler) {
     final idx = (turn + ruler.totalScore) % storylines.length;
