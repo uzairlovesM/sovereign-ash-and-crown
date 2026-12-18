@@ -4,25 +4,60 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/sovereign_theme.dart';
 import '../../core/widgets/coat_of_arms.dart';
 import '../../domain/engine/v2_systems.dart';
+import '../../domain/engine/v5_grand_expansion.dart';
 import '../game/game_controller.dart';
 
-class CourtScreen extends ConsumerWidget {
+class CourtScreen extends ConsumerStatefulWidget {
   const CourtScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CourtScreen> createState() => _CourtScreenState();
+}
+
+class _CourtScreenState extends ConsumerState<CourtScreen> {
+  final Set<String> _equippedArtifacts = {'crown_embers'};
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(gameControllerProvider);
     final player = state.playerKingdom;
     final ruler = state.playerRuler;
     final epithet = V2Systems.epithetForRuler(ruler);
+    final age = V5GrandExpansion.currentAge(state.year);
     final powerScore =
         ref.read(gameControllerProvider.notifier).powerScoreFor(player.id);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Royal Court & Dynasty')),
+      appBar: AppBar(
+        title: const Text('Royal Court & Vault'),
+        actions: [
+          FilledButton.tonalIcon(
+            onPressed: () => _openHoldCourtDialog(context, state.turn),
+            icon: const Icon(Icons.record_voice_over_rounded, size: 17),
+            label: const Text('Hold Court'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          // Historical Age Banner
+          Card(
+            color: SovereignColors.gold.withValues(alpha: 0.14),
+            child: ListTile(
+              leading: const Icon(
+                Icons.hourglass_top_rounded,
+                color: SovereignColors.goldLight,
+              ),
+              title: Text(
+                '${age.name}  •  Year ${state.year}',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Text(age.bonus),
+            ),
+          ),
+          const SizedBox(height: 10),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -159,14 +194,20 @@ class CourtScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Traits & Heir',
+                    'Virtue / Sin Traits & Heir',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
-                    children:
-                        ruler.traits.map((t) => Chip(label: Text(t))).toList(),
+                    runSpacing: 6,
+                    children: ruler.traits
+                        .map(
+                          (t) => Chip(
+                            label: Text('$t • ${V5GrandExpansion.traitBonus(t)}'),
+                          ),
+                        )
+                        .toList(),
                   ),
                   const SizedBox(height: 10),
                   ListTile(
@@ -185,6 +226,72 @@ class CourtScreen extends ConsumerWidget {
                 ],
               ),
             ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Royal Artifacts Vault (${_equippedArtifacts.length}/${V5GrandExpansion.artifacts.length} Equipped)',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          ...V5GrandExpansion.artifacts.map((art) {
+            final eq = _equippedArtifacts.contains(art.id);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(
+                  eq ? Icons.diamond_rounded : Icons.inventory_2_outlined,
+                  color: eq ? SovereignColors.goldLight : Colors.grey,
+                ),
+                title: Text('${art.name} [${art.rarity}]'),
+                subtitle: Text('${art.slot} • ${art.bonus}'),
+                trailing: FilledButton.tonal(
+                  onPressed: () {
+                    setState(() {
+                      if (eq) {
+                        _equippedArtifacts.remove(art.id);
+                      } else {
+                        _equippedArtifacts.add(art.id);
+                      }
+                    });
+                  },
+                  child: Text(eq ? 'Unequip' : 'Equip'),
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  void _openHoldCourtDialog(BuildContext context, int turn) {
+    final pet = V5GrandExpansion
+        .petitions[turn % V5GrandExpansion.petitions.length];
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Court Petition: ${pet.petitioner}'),
+        content: Text(pet.issue),
+        actions: [
+          OutlinedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('${pet.denyLabel}: ${pet.denyHint}')),
+              );
+            },
+            child: Text(pet.denyLabel),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('${pet.approveLabel}: ${pet.approveHint}'),
+                ),
+              );
+            },
+            child: Text(pet.approveLabel),
           ),
         ],
       ),
