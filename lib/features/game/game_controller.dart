@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +10,7 @@ import '../../domain/engine/map_generator.dart';
 import '../../domain/engine/simulation_engine.dart';
 import '../../domain/engine/treaty_scorer.dart';
 import '../../domain/engine/v2_systems.dart';
+import '../../domain/engine/v5_grand_expansion.dart';
 import '../../domain/models/chronicle_event.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/kingdom.dart';
@@ -70,6 +72,120 @@ class GameController extends Notifier<GameState> {
     } catch (_) {
       return false;
     }
+  }
+
+  bool importFromJson(String rawJson) {
+    try {
+      final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+      final restored = GameState.fromJson(decoded);
+      unawaited(_persist(restored));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool hireMercenary(MercenaryCompany company) {
+    final player = state.playerKingdom;
+    if (player.treasury < company.cost) return false;
+    final kingdoms = state.kingdoms
+        .map(
+          (k) => k.isPlayer
+              ? k.copyWith(
+                  treasury: k.treasury - company.cost,
+                  manpower: k.manpower + company.manpowerBoost,
+                )
+              : k,
+        )
+        .toList();
+    final event = ChronicleEvent(
+      id: 'merc_${state.turn}_${company.id}',
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      title: '${company.name} Hired',
+      summary:
+          '${company.manpowerBoost} seasoned mercenaries marched from ${company.origin} (-${company.cost}g).',
+      tone: EventTone.triumph,
+    );
+    unawaited(
+      _persist(
+        state.copyWith(
+          kingdoms: kingdoms,
+          chronicles: [event, ...state.chronicles].take(60).toList(),
+        ),
+      ),
+    );
+    return true;
+  }
+
+  bool buildMonument(GreatMonument monument) {
+    final player = state.playerKingdom;
+    if (player.treasury < monument.goldCost) return false;
+    final kingdoms = state.kingdoms
+        .map(
+          (k) => k.isPlayer
+              ? k.copyWith(
+                  treasury: k.treasury - monument.goldCost,
+                  prestige: k.prestige + 45,
+                )
+              : k,
+        )
+        .toList();
+    final provinces = state.provinces
+        .map(
+          (p) => p.ownerId == player.id ? p.copyWith(unrest: p.unrest - 6) : p,
+        )
+        .toList();
+    final event = ChronicleEvent(
+      id: 'mon_${state.turn}_${monument.id}',
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      title: 'Wonder Raised: ${monument.name}',
+      summary: '${monument.bonus} (+45 Prestige, -6 unrest).',
+      tone: EventTone.triumph,
+    );
+    unawaited(
+      _persist(
+        state.copyWith(
+          kingdoms: kingdoms,
+          provinces: provinces,
+          chronicles: [event, ...state.chronicles].take(60).toList(),
+        ),
+      ),
+    );
+    return true;
+  }
+
+  bool enactLaw(RoyalLaw law) {
+    final player = state.playerKingdom;
+    if (player.prestige < law.prestigeCost) return false;
+    final kingdoms = state.kingdoms
+        .map(
+          (k) => k.isPlayer
+              ? k.copyWith(prestige: k.prestige - law.prestigeCost)
+              : k,
+        )
+        .toList();
+    final event = ChronicleEvent(
+      id: 'law_${state.turn}_${law.id}',
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      title: 'Law Enacted: ${law.title}',
+      summary: '[${law.branch}] ${law.effect}.',
+      tone: EventTone.diplomacy,
+    );
+    unawaited(
+      _persist(
+        state.copyWith(
+          kingdoms: kingdoms,
+          chronicles: [event, ...state.chronicles].take(60).toList(),
+        ),
+      ),
+    );
+    return true;
   }
 
   int powerScoreFor(String kingdomId) {
