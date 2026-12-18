@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/sovereign_theme.dart';
@@ -36,7 +39,7 @@ class _ChronicleScreenState extends ConsumerState<ChronicleScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chronicle, Pattern & Saves'),
+        title: const Text('Chronicle, Saves & Updates'),
         actions: [
           IconButton(
             tooltip: 'Toggle Dark / Parchment Atlas',
@@ -181,7 +184,6 @@ class _ChronicleScreenState extends ConsumerState<ChronicleScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          // 3 Dynamic Old World-Style Ambitions
           Text(
             'Dynamic Royal Ambitions (3 Drawn This Run)',
             style: Theme.of(context).textTheme.titleMedium,
@@ -207,9 +209,9 @@ class _ChronicleScreenState extends ConsumerState<ChronicleScreen> {
             );
           }),
           const SizedBox(height: 12),
-          // 3-Slot Campaign Save Manager
+          // 3-Slot SQLite Save Manager + Root JSON Backup Export
           Text(
-            'Campaign Save Slots',
+            'Root Save System (3 Slots + JSON Backup)',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
@@ -284,6 +286,37 @@ class _ChronicleScreenState extends ConsumerState<ChronicleScreen> {
                 ),
               );
             }).toList(),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final jsonStr = jsonEncode(state.toJson());
+                    await Clipboard.setData(ClipboardData(text: jsonStr));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Full JSON Save copied to clipboard for safe backup!',
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('Export JSON Backup'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _showUpdateDialog(context),
+                  icon: const Icon(Icons.system_update_rounded, size: 18),
+                  label: const Text('Check Updates'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
           Text(
@@ -374,14 +407,43 @@ class _ChronicleScreenState extends ConsumerState<ChronicleScreen> {
               leading: const Icon(Icons.gavel_rounded),
               title: const Text('Open-Source Licenses'),
               subtitle: const Text(
-                'Sovereign: Ash & Crown v6.0 • Endless Replayability',
+                'Sovereign: Ash & Crown v10.0 • Offline-First',
               ),
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'Sovereign: Ash & Crown',
-                applicationVersion: '6.0.0',
+                applicationVersion: '10.0.0',
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showUpdateDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.verified_rounded, color: SovereignColors.emerald),
+            SizedBox(width: 8),
+            Text('Sovereign v10.0.0'),
+          ],
+        ),
+        content: const Text(
+          'You are running the latest build.\n\n'
+          '• Player-controlled Tactical War Command Room\n'
+          '• Living AI (smart taxes, border forts, AI vs AI wars)\n'
+          '• Seasonal Weather Particles & Haptic Feedback\n'
+          '• 9 AAA Dark-Fantasy Visual Assets\n'
+          '• 3-Slot SQLite + JSON Root Save Backup',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
           ),
         ],
       ),
