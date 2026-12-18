@@ -9,8 +9,10 @@ import '../../core/widgets/stat_pill.dart';
 import '../../domain/engine/map_generator.dart';
 import '../../domain/engine/simulation_engine.dart';
 import '../../domain/engine/v2_systems.dart';
+import '../../domain/engine/v7_intelligence_engine.dart';
 import '../../domain/models/province.dart';
 import '../game/game_controller.dart';
+import '../intro/tutorial_overlay.dart';
 import 'voronoi_map_painter.dart';
 
 class MapScreen extends ConsumerStatefulWidget {
@@ -80,6 +82,75 @@ class _MapScreenState extends ConsumerState<MapScreen>
       _lastStoryTurn = after.turn;
       _showStorylineModal(after.turn);
     }
+  }
+
+  void _openAdvisorSheet() {
+    final state = ref.read(gameControllerProvider);
+    final items = RoyalAdvisorEngine.analyze(state);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.psychology_rounded,
+                  color: SovereignColors.goldLight,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Royal Strategist AI Counsel',
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...items.map((item) {
+              final tint = switch (item.severity) {
+                AdviceSeverity.critical => SovereignColors.crimson,
+                AdviceSeverity.opportunity => SovereignColors.emerald,
+                AdviceSeverity.strategy => SovereignColors.goldLight,
+              };
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: tint,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(item.reason),
+                      const SizedBox(height: 6),
+                      Text(
+                        '→ ${item.actionHint}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: SovereignColors.goldLight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showStorylineModal(int turn) {
@@ -175,13 +246,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   Text(
                     player.name,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    '${state.season} ${state.year}  •  Turn ${state.turn}',
+                    '${state.season} ${state.year} • T${state.turn}',
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ],
@@ -190,6 +261,19 @@ class _MapScreenState extends ConsumerState<MapScreen>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Royal Guide / Tutorial',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: () => TutorialOverlay.show(context),
+          ),
+          IconButton(
+            tooltip: 'AI Royal Advisor',
+            icon: const Icon(
+              Icons.psychology_rounded,
+              color: SovereignColors.goldLight,
+            ),
+            onPressed: _openAdvisorSheet,
+          ),
           IconButton(
             tooltip: _autoTimer != null
                 ? 'Pause Auto-Advance'
@@ -202,10 +286,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
             ),
             onPressed: _toggleAutoAdvance,
           ),
-          FilledButton.icon(
+          FilledButton(
             onPressed: _manualEndTurn,
-            icon: const Icon(Icons.fast_forward_rounded, size: 17),
-            label: const Text('End Turn'),
+            child: const Text('Next'),
           ),
           const SizedBox(width: 8),
         ],
