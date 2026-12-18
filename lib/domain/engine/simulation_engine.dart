@@ -12,18 +12,21 @@ import '../models/war.dart';
 class SimulationEngine {
   const SimulationEngine._();
 
+  static const List<String> _seasons = ['Spring', 'Summer', 'Autumn', 'Winter'];
+
   static GameState advanceTurn(GameState state) {
     final nextTurn = state.turn + 1;
     final rng = SeededRng(state.seed + nextTurn * 31);
     final newYear = 1142 + (nextTurn ~/ 4);
-    final newSeason = const ['Spring', 'Summer', 'Autumn', 'Winter'][nextTurn % 4];
+    final newSeason = _seasons[nextTurn % 4];
     final newChronicles = List<ChronicleEvent>.from(state.chronicles);
     final newLegacy = List<LegacyRecord>.from(state.legacy);
 
     // 1. Update kingdom resources
     var kingdoms = state.kingdoms.map((k) {
       final goldDelta = state.goldIncomeFor(k.id);
-      final grainDelta = state.grainIncomeFor(k.id) - state.provincesOwnedBy(k.id).length * 8;
+      final grainDelta =
+          state.grainIncomeFor(k.id) - state.provincesOwnedBy(k.id).length * 8;
       final manpowerGain = state.provincesOwnedBy(k.id).length * 55;
       return k.copyWith(
         treasury: (k.treasury + goldDelta).clamp(0, 999999),
@@ -46,7 +49,8 @@ class SimulationEngine {
         return p.copyWith(unrest: p.unrest + rng.rangeInt(-2, 2));
       }
       final fortRelief = -p.fortLevel;
-      final delta = taxUnrest + faminePenalty + fortRelief + rng.rangeInt(-1, 2);
+      final delta =
+          taxUnrest + faminePenalty + fortRelief + rng.rangeInt(-1, 2);
       return p.copyWith(unrest: p.unrest + delta);
     }).toList();
 
@@ -70,17 +74,26 @@ class SimulationEngine {
         ),
       );
       provinces = provinces
-          .map((p) => p.id == targetProv.id ? p.copyWith(unrest: 45, population: (p.population * 0.94).round()) : p)
+          .map(
+            (p) => p.id == targetProv.id
+                ? p.copyWith(
+                    unrest: 45,
+                    population: (p.population * 0.94).round(),
+                  )
+                : p,
+          )
           .toList();
     }
 
     // 4. Remove expired treaties
-    final treaties = state.treaties.where((t) => t.expiresTurn > nextTurn).toList();
+    final treaties =
+        state.treaties.where((t) => t.expiresTurn > nextTurn).toList();
 
     // 5. Progress active wars & generate battle prompts
     var wars = state.wars.map((w) {
       if (w.pendingBattleTitle == null && rng.chance(0.65)) {
-        final target = provinces.firstWhere((p) => p.id == w.targetProvinceId);
+        final target =
+            provinces.firstWhere((p) => p.id == w.targetProvinceId);
         return w.copyWith(pendingBattleTitle: 'Skirmish at ${target.name}');
       }
       return w;
@@ -91,9 +104,14 @@ class SimulationEngine {
     for (final w in wars) {
       if (w.warScore >= 100 || w.warScore <= -100) {
         final winnerId = w.warScore >= 100 ? w.attackerId : w.defenderId;
-        final target = provinces.firstWhere((p) => p.id == w.targetProvinceId);
+        final target =
+            provinces.firstWhere((p) => p.id == w.targetProvinceId);
         provinces = provinces
-            .map((p) => p.id == target.id ? p.copyWith(ownerId: winnerId, unrest: 28) : p)
+            .map(
+              (p) => p.id == target.id
+                  ? p.copyWith(ownerId: winnerId, unrest: 28)
+                  : p,
+            )
             .toList();
         newChronicles.insert(
           0,
@@ -108,7 +126,9 @@ class SimulationEngine {
             summary: winnerId == state.playerKingdomId
                 ? 'Your banners now fly over ${target.name}. Peace returns across the border.'
                 : 'Enemy forces forced concessions and seized ${target.name}.',
-            tone: winnerId == state.playerKingdomId ? EventTone.triumph : EventTone.danger,
+            tone: winnerId == state.playerKingdomId
+                ? EventTone.triumph
+                : EventTone.danger,
           ),
         );
       } else {
@@ -120,11 +140,15 @@ class SimulationEngine {
     // 6. Occasional AI expansionist war check (respects truces & alliances)
     if (wars.isEmpty && nextTurn >= 4 && rng.chance(0.16)) {
       final enemy = rng.pick(kingdoms.where((k) => !k.isPlayer).toList());
-      final protected = treaties.any((t) =>
-          t.involves(enemy.id) &&
-          t.involves(state.playerKingdomId) &&
-          (t.clauses.contains(TreatyClause.truce) || t.clauses.contains(TreatyClause.alliance)));
-      final playerProvs = provinces.where((p) => p.ownerId == state.playerKingdomId).toList();
+      final protected = treaties.any(
+        (t) =>
+            t.involves(enemy.id) &&
+            t.involves(state.playerKingdomId) &&
+            (t.clauses.contains(TreatyClause.truce) ||
+                t.clauses.contains(TreatyClause.alliance)),
+      );
+      final playerProvs =
+          provinces.where((p) => p.ownerId == state.playerKingdomId).toList();
       if (!protected && playerProvs.isNotEmpty) {
         final targetProv = rng.pick(playerProvs);
         wars.add(
@@ -146,7 +170,8 @@ class SimulationEngine {
             year: newYear,
             season: newSeason,
             title: '${enemy.name} Declares War!',
-            summary: 'Marching on ${targetProv.name}. Open Diplomacy to choose your battle tactic.',
+            summary:
+                'Marching on ${targetProv.name}. Open Diplomacy to choose your battle tactic.',
             tone: EventTone.danger,
           ),
         );
@@ -156,10 +181,18 @@ class SimulationEngine {
     // 7. Age ruler yearly (every 4 turns) & handle succession
     var rulers = state.rulers;
     if (nextTurn % 4 == 0) {
-      rulers = rulers.map((r) => r.copyWith(age: r.age + 1, heirAge: r.heirAge != null ? r.heirAge! + 1 : null)).toList();
+      rulers = rulers
+          .map(
+            (r) => r.copyWith(
+              age: r.age + 1,
+              heirAge: r.heirAge != null ? r.heirAge! + 1 : null,
+            ),
+          )
+          .toList();
       final pRuler = rulers.firstWhere((r) => r.id == playerK.rulerId);
       if (pRuler.age >= 68 && rng.chance(0.28)) {
-        final ownedCount = provinces.where((p) => p.ownerId == state.playerKingdomId).length;
+        final ownedCount =
+            provinces.where((p) => p.ownerId == state.playerKingdomId).length;
         newLegacy.insert(
           0,
           LegacyRecord(
@@ -168,7 +201,8 @@ class SimulationEngine {
             yearsRuled: pRuler.age - 22,
             peakProvinces: ownedCount,
             score: ownedCount * 120 + playerK.prestige + pRuler.totalScore * 5,
-            epitaph: 'Remembered for steering House ${pRuler.dynastyName} through ash and iron.',
+            epitaph:
+                'Remembered for steering House ${pRuler.dynastyName} through ash and iron.',
           ),
         );
         final heir = pRuler.copyWith(
@@ -191,7 +225,8 @@ class SimulationEngine {
             year: newYear,
             season: newSeason,
             title: 'A New Sovereign Ascends',
-            summary: '${pRuler.name} has passed. ${heir.name} inherits the crown and dynasty motto.',
+            summary:
+                '${pRuler.name} has passed. ${heir.name} inherits the crown and dynasty motto.',
             tone: EventTone.diplomacy,
           ),
         );
@@ -201,9 +236,24 @@ class SimulationEngine {
     // 8. Periodic flavor storyline event
     if (nextTurn % 5 == 0) {
       final flavor = rng.pick([
-        ('Merchant Caravan Arrives', 'Silk traders pay toll at your gates (+45 Gold).', EventTone.triumph, 45),
-        ('Bountiful Harvest', 'Granaries brim before winter frost (+40 Grain).', EventTone.triumph, 0),
-        ('Court Whisper', 'A rival envoy probed your council for weakness.', EventTone.diplomacy, 0),
+        (
+          'Merchant Caravan Arrives',
+          'Silk traders pay toll at your gates (+45 Gold).',
+          EventTone.triumph,
+          45,
+        ),
+        (
+          'Bountiful Harvest',
+          'Granaries brim before winter frost (+40 Grain).',
+          EventTone.triumph,
+          0,
+        ),
+        (
+          'Court Whisper',
+          'A rival envoy probed your council for weakness.',
+          EventTone.diplomacy,
+          0,
+        ),
       ]);
       newChronicles.insert(
         0,
@@ -219,7 +269,10 @@ class SimulationEngine {
       );
       if (flavor.$4 > 0) {
         kingdoms = kingdoms
-            .map((k) => k.isPlayer ? k.copyWith(treasury: k.treasury + flavor.$4) : k)
+            .map(
+              (k) =>
+                  k.isPlayer ? k.copyWith(treasury: k.treasury + flavor.$4) : k,
+            )
             .toList();
       }
     }
@@ -237,7 +290,10 @@ class SimulationEngine {
   }
 
   /// Clear factor breakdown explaining why a province has its current unrest.
-  static List<({String label, int delta})> unrestBreakdown(Province province, Kingdom owner) {
+  static List<({String label, int delta})> unrestBreakdown(
+    Province province,
+    Kingdom owner,
+  ) {
     return [
       (
         label: 'Tax Policy (${owner.taxLevel.name})',
@@ -247,7 +303,10 @@ class SimulationEngine {
           TaxLevel.harsh => 7,
         },
       ),
-      (label: 'Fort Garrison (Lvl ${province.fortLevel})', delta: -province.fortLevel),
+      (
+        label: 'Fort Garrison (Lvl ${province.fortLevel})',
+        delta: -province.fortLevel,
+      ),
       if (owner.grain <= 0) (label: 'Granary Famine', delta: 10),
     ];
   }
