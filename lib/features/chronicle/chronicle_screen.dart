@@ -2,17 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/sovereign_theme.dart';
+import '../../domain/engine/v6_replayability_engine.dart';
 import '../../domain/models/chronicle_event.dart';
 import '../game/game_controller.dart';
 
-class ChronicleScreen extends ConsumerWidget {
+class ChronicleScreen extends ConsumerStatefulWidget {
   const ChronicleScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChronicleScreen> createState() => _ChronicleScreenState();
+}
+
+class _ChronicleScreenState extends ConsumerState<ChronicleScreen> {
+  CampaignDifficulty _difficulty = CampaignDifficulty.sovereign;
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(gameControllerProvider);
     final isDark = ref.watch(darkModeProvider);
     final player = state.playerKingdom;
+    final profile = V6ReplayabilityEngine.generateProfile(state.seed);
     final ownedCount = state.provincesOwnedBy(player.id).length;
     final treatyCount =
         state.treaties.where((t) => t.involves(player.id)).length;
@@ -27,7 +36,7 @@ class ChronicleScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chronicle, Saves & Settings'),
+        title: const Text('Chronicle, Pattern & Saves'),
         actions: [
           IconButton(
             tooltip: 'Toggle Dark / Parchment Atlas',
@@ -43,7 +52,7 @@ class ChronicleScreen extends ConsumerWidget {
             onPressed: () => _openSeedDialog(context, ref),
           ),
           IconButton(
-            tooltip: 'Generate Random World',
+            tooltip: 'Generate New Unique World',
             icon: const Icon(Icons.public_rounded),
             onPressed: () =>
                 ref.read(gameControllerProvider.notifier).newWorld(),
@@ -53,7 +62,6 @@ class ChronicleScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Live custom downloaded War Council Banner asset (graceful fallback)
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: Stack(
@@ -90,11 +98,11 @@ class ChronicleScreen extends ConsumerWidget {
                     ),
                   ),
                   child: Text(
-                    'Seed #${state.seed}  •  Year ${state.year} (${state.season})',
+                    'Seed #${state.seed}  •  ${profile.scenario.name}  •  ${state.year}',
                     style: const TextStyle(
                       color: SovereignColors.goldLight,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 0.6,
+                      letterSpacing: 0.5,
                     ),
                   ),
                 ),
@@ -102,6 +110,103 @@ class ChronicleScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 14),
+          // Unique Per-Player Campaign Pattern (v6.0)
+          Card(
+            color: SovereignColors.gold.withValues(alpha: 0.12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.auto_awesome_rounded,
+                        color: SovereignColors.goldLight,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Unique Campaign Pattern',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Scenario: ${profile.scenario.name} — ${profile.scenario.premise}',
+                  ),
+                  Text(
+                    'Doctrine: ${profile.doctrine.name} (${profile.doctrine.bonus})',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: profile.mutators
+                        .map(
+                          (m) => Chip(
+                            label: Text('[${m.tag}] ${m.name}'),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<CampaignDifficulty>(
+                    initialValue: _difficulty,
+                    decoration: const InputDecoration(
+                      labelText: 'Campaign Difficulty',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: CampaignDifficulty.values
+                        .map(
+                          (d) => DropdownMenuItem(
+                            value: d,
+                            child: Text('${d.label} — ${d.summary}'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _difficulty = v);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 3 Dynamic Old World-Style Ambitions
+          Text(
+            'Dynamic Royal Ambitions (3 Drawn This Run)',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          ...profile.ambitions.map((amb) {
+            final done = V6ReplayabilityEngine.isAmbitionComplete(amb, state);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(
+                  done ? Icons.check_circle_rounded : Icons.track_changes_rounded,
+                  color: done ? SovereignColors.emerald : SovereignColors.gold,
+                ),
+                title: Text('Tier ${amb.tier}: ${amb.title}'),
+                subtitle: Text(
+                  '${amb.goalText}  •  +${amb.legitimacyReward} Legitimacy',
+                ),
+                trailing: done
+                    ? const Chip(label: Text('Complete'))
+                    : const Chip(label: Text('Active')),
+              ),
+            );
+          }),
+          const SizedBox(height: 12),
           // 3-Slot Campaign Save Manager
           Text(
             'Campaign Save Slots',
@@ -142,7 +247,10 @@ class ChronicleScreen extends ConsumerWidget {
                                 ),
                               );
                             },
-                            child: const Text('Save', style: TextStyle(fontSize: 11)),
+                            child: const Text(
+                              'Save',
+                              style: TextStyle(fontSize: 11),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -164,7 +272,10 @@ class ChronicleScreen extends ConsumerWidget {
                                 ),
                               );
                             },
-                            child: const Text('Load', style: TextStyle(fontSize: 11)),
+                            child: const Text(
+                              'Load',
+                              style: TextStyle(fontSize: 11),
+                            ),
                           ),
                         ),
                       ],
@@ -175,7 +286,6 @@ class ChronicleScreen extends ConsumerWidget {
             }).toList(),
           ),
           const SizedBox(height: 14),
-          // Live Dynasty Achievements
           Text(
             'Dynasty Achievements',
             style: Theme.of(context).textTheme.titleMedium,
@@ -264,12 +374,12 @@ class ChronicleScreen extends ConsumerWidget {
               leading: const Icon(Icons.gavel_rounded),
               title: const Text('Open-Source Licenses'),
               subtitle: const Text(
-                'Sovereign: Ash & Crown v3.0 • Offline-First',
+                'Sovereign: Ash & Crown v6.0 • Endless Replayability',
               ),
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'Sovereign: Ash & Crown',
-                applicationVersion: '3.0.0',
+                applicationVersion: '6.0.0',
               ),
             ),
           ),
