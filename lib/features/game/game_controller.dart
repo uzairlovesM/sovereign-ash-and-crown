@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/persistence/sovereign_database.dart';
+import '../../core/rng/seeded_rng.dart';
 import '../../domain/engine/battle_resolver.dart';
 import '../../domain/engine/map_generator.dart';
 import '../../domain/engine/simulation_engine.dart';
 import '../../domain/engine/treaty_scorer.dart';
+import '../../domain/engine/v2_systems.dart';
 import '../../domain/models/chronicle_event.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/kingdom.dart';
@@ -47,6 +49,34 @@ class GameController extends Notifier<GameState> {
     }
   }
 
+  Future<bool> saveToSlot(String slotId) async {
+    try {
+      await SovereignDatabase.instance.saveGame(state, slotId: slotId);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> loadFromSlot(String slotId) async {
+    try {
+      final loaded = await SovereignDatabase.instance.loadGame(slotId: slotId);
+      if (loaded != null) {
+        state = loaded;
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  int powerScoreFor(String kingdomId) {
+    final k = state.kingdoms.firstWhere((e) => e.id == kingdomId);
+    final provs = state.provincesOwnedBy(kingdomId).length;
+    return provs * 120 + (k.treasury ~/ 8) + (k.manpower ~/ 40) + k.prestige;
+  }
+
   void selectProvince(int? provinceId) {
     state = provinceId == null
         ? state.copyWith(clearSelection: true)
@@ -69,6 +99,159 @@ class GameController extends Notifier<GameState> {
     unawaited(_persist(state.copyWith(kingdoms: kingdoms)));
   }
 
+  void applyStoryChoice(String cardTitle, StoryChoice choice) {
+    final kingdoms = state.kingdoms
+        .map(
+          (k) => k.isPlayer
+              ? k.copyWith(
+                  treasury: (k.treasury + choice.goldDelta).clamp(0, 999999),
+                  prestige: (k.prestige + choice.prestigeDelta).clamp(0, 999999),
+                  dread: k.dread + choice.dreadDelta,
+                )
+              : k,
+        )
+        .toList();
+    final provinces = state.provinces
+        .map(
+          (p) => p.ownerId == state.playerKingdomId
+              ? p.copyWith(unrest: p.unrest + choice.unrestDelta)
+              : p,
+        )
+        .toList();
+    final event = ChronicleEvent(
+      id: 'st_${state.turn}_${DateTime.now().microsecondsSinceEpoch}',
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      title: '$cardTitle: ${choice.label}',
+      summary: choice.hint,
+      tone: choice.prestigeDelta >= 0 ? EventTone.diplomacy : EventTone.danger,
+    );
+    unawaited(
+      _persist(
+        state.copyWith(
+          kingdoms: kingdoms,
+          provinces: provinces,
+          chronicles: [event, ...state.chronicles].take(60).toList(),
+        ),
+      ),
+    );
+  }
+
+  void punishRebels({required bool pardon}) {
+    final kingdoms = state.kingdoms.map((k) {
+      if (k.isPlayer) {
+        return k.copyWith(
+          dread: pardon ? k.dread - 8 : k.dread + 18,
+          prestige: pardon ? k.prestige + 10 : k.prestige + 6,
+        );
+      }
+      return k.copyWith(
+        relationToPlayer:
+            pardon ? k.relationToPlayer + 6 : k.relationToPlayer - 8,
+      );
+    }).toList();
+    final provinces = state.provinces
+        .map(
+          (p) => p.ownerId == state.playerKingdomId
+              ? p.copyWith(unrest: p.unrest + (pardon ? -14 : -8))
+              : p,
+        )
+        .toList();
+    final event = ChronicleEvent(
+      id: 'reb_${state.turn}_${DateTime.now().microsecondsSinceEpoch}',
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      title: pardon ? 'Royal Amnesty Granted' : 'Traitors Executed at Dawn',
+      summary: pardon
+          ? 'Unrest drops sharply (-14) and neighboring realms praise your mercy (+6 relations).'
+          : 'Iron rule instills fear (+18 Dread, -8 unrest) but angers foreign courts (-8 relations).',
+      tone: pardon ? EventTone.diplomacy : EventTone.danger,
+    );
+    unawaited(
+      _persist(
+        state.copyWith(
+          kingdoms: kingdoms,
+          provinces: provinces,
+          chronicles: [event, ...state.chronicles].take(60).toList(),
+        ),
+      ),
+    );
+  }
+
+  String executeEspionage(String targetKingdomId, EspionageOp op) {
+    final player = state.playerKingdom;
+    if (player.treasury < op.cost) {
+      return 'Not enough gold (need ${op.cost}g).';
+    }
+    final target = state.kingdoms.firstWhere((k) => k.id == targetKingdomId);
+    final rng = SeededRng(
+      state.seed + state.turn * 53 + targetKingdomId.hashCode + op.id.hashCode,
+    );
+    final chance = (op.baseSuccessChance + state.playerRuler.intrigue * 0.02)
+        .clamp(0.25, 0.95);
+    final success = rng.chance(chance);
+
+    var kingdoms = state.kingdoms
+        .map((k) => k.isPlayer ? k.copyWith(treasury: k.treasury - op.cost) : k)
+        .toList();
+    var provinces = state.provinces;
+    String msg;
+
+    if (success) {
+      if (op.id == 'siphon_gold') {
+        kingdoms = kingdoms
+            .map((k) => k.isPlayer ? k.copyWith(treasury: k.treasury + 95) : k)
+            .toList();
+        msg = 'Success! Agents siphoned 95 gold from ${target.name}.';
+      } else if (op.id == 'incite_unrest') {
+        provinces = provinces
+            .map(
+              (p) => p.ownerId == targetKingdomId
+                  ? p.copyWith(unrest: p.unrest + 18)
+                  : p,
+            )
+            .toList();
+        msg = 'Success! Unrest ignited across ${target.name} (+18 unrest).';
+      } else {
+        kingdoms = kingdoms
+            .map((k) => k.isPlayer ? k.copyWith(prestige: k.prestige + 25) : k)
+            .toList();
+        msg = 'Success! Forged claim recognized (+25 Prestige).';
+      }
+    } else {
+      kingdoms = kingdoms
+          .map(
+            (k) => k.id == targetKingdomId
+                ? k.copyWith(relationToPlayer: k.relationToPlayer - 15)
+                : k,
+          )
+          .toList();
+      msg = 'Failed! Agents were exposed in ${target.name} (-15 relations).';
+    }
+
+    final event = ChronicleEvent(
+      id: 'spy_${state.turn}_${DateTime.now().microsecondsSinceEpoch}',
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      title: 'Espionage: ${op.title}',
+      summary: msg,
+      tone: success ? EventTone.triumph : EventTone.danger,
+    );
+    unawaited(
+      _persist(
+        state.copyWith(
+          kingdoms: kingdoms,
+          provinces: provinces,
+          chronicles: [event, ...state.chronicles].take(60).toList(),
+        ),
+      ),
+    );
+    return msg;
+  }
+
   bool upgradeFort(int provinceId) {
     final player = state.playerKingdom;
     final idx = state.provinces.indexWhere((p) => p.id == provinceId);
@@ -81,9 +264,14 @@ class GameController extends Notifier<GameState> {
     final kingdoms = state.kingdoms
         .map((k) => k.isPlayer ? k.copyWith(treasury: k.treasury - cost) : k)
         .toList();
-    final provinces = List.of(state.provinces);
-    provinces[idx] = prov.copyWith(fortLevel: prov.fortLevel + 1, unrest: prov.unrest - 8);
-    unawaited(_persist(state.copyWith(kingdoms: kingdoms, provinces: provinces)));
+    final provinces = List<Province>.of(state.provinces);
+    provinces[idx] = prov.copyWith(
+      fortLevel: prov.fortLevel + 1,
+      unrest: prov.unrest - 8,
+    );
+    unawaited(
+      _persist(state.copyWith(kingdoms: kingdoms, provinces: provinces)),
+    );
     return true;
   }
 
@@ -91,12 +279,16 @@ class GameController extends Notifier<GameState> {
     final player = state.playerKingdom;
     if (player.treasury < 70) return false;
     final kingdoms = state.kingdoms
-        .map((k) => k.isPlayer
-            ? k.copyWith(treasury: k.treasury - 70, prestige: k.prestige + 15)
-            : k.copyWith(relationToPlayer: k.relationToPlayer + 4))
+        .map(
+          (k) => k.isPlayer
+              ? k.copyWith(treasury: k.treasury - 70, prestige: k.prestige + 15)
+              : k.copyWith(relationToPlayer: k.relationToPlayer + 4),
+        )
         .toList();
     final provinces = state.provinces
-        .map((p) => p.ownerId == player.id ? p.copyWith(unrest: p.unrest - 12) : p)
+        .map(
+          (p) => p.ownerId == player.id ? p.copyWith(unrest: p.unrest - 12) : p,
+        )
         .toList();
     final chronicle = ChronicleEvent(
       id: 'feast_${state.turn}_${DateTime.now().microsecondsSinceEpoch}',
@@ -104,7 +296,8 @@ class GameController extends Notifier<GameState> {
       year: state.year,
       season: state.season,
       title: 'Grand Royal Banquet',
-      summary: 'Nobles and commoners celebrate across the realm. Unrest drops (-12) and relations warm (+4).',
+      summary:
+          'Nobles and commoners celebrate across the realm. Unrest drops (-12) and relations warm (+4).',
       tone: EventTone.diplomacy,
     );
     unawaited(
@@ -119,11 +312,18 @@ class GameController extends Notifier<GameState> {
     return true;
   }
 
-  TreatyScoreResult previewTreaty(String targetKingdomId, List<TreatyClause> clauses) {
+  TreatyScoreResult previewTreaty(
+    String targetKingdomId,
+    List<TreatyClause> clauses,
+  ) {
     final target = state.kingdoms.firstWhere((k) => k.id == targetKingdomId);
-    final atWar = state.wars.any((w) =>
-        (w.attackerId == state.playerKingdomId && w.defenderId == targetKingdomId) ||
-        (w.defenderId == state.playerKingdomId && w.attackerId == targetKingdomId));
+    final atWar = state.wars.any(
+      (w) =>
+          (w.attackerId == state.playerKingdomId &&
+              w.defenderId == targetKingdomId) ||
+          (w.defenderId == state.playerKingdomId &&
+              w.attackerId == targetKingdomId),
+    );
     return TreatyScorer.evaluate(
       player: state.playerKingdom,
       playerRuler: state.playerRuler,
@@ -154,7 +354,9 @@ class GameController extends Notifier<GameState> {
         return k.copyWith(treasury: k.treasury - 120, prestige: k.prestige + 10);
       }
       if (k.id == targetKingdomId) {
-        return k.copyWith(relationToPlayer: k.relationToPlayer + (hasTribute ? 18 : 8));
+        return k.copyWith(
+          relationToPlayer: k.relationToPlayer + (hasTribute ? 18 : 8),
+        );
       }
       return k;
     }).toList();
@@ -185,9 +387,13 @@ class GameController extends Notifier<GameState> {
   void declareWar(String targetKingdomId) {
     final targetProvs = state.provincesOwnedBy(targetKingdomId);
     if (targetProvs.isEmpty) return;
-    final alreadyAtWar = state.wars.any((w) =>
-        (w.attackerId == state.playerKingdomId && w.defenderId == targetKingdomId) ||
-        (w.defenderId == state.playerKingdomId && w.attackerId == targetKingdomId));
+    final alreadyAtWar = state.wars.any(
+      (w) =>
+          (w.attackerId == state.playerKingdomId &&
+              w.defenderId == targetKingdomId) ||
+          (w.defenderId == state.playerKingdomId &&
+              w.attackerId == targetKingdomId),
+    );
     if (alreadyAtWar) return;
 
     final target = state.kingdoms.firstWhere((k) => k.id == targetKingdomId);
@@ -202,7 +408,11 @@ class GameController extends Notifier<GameState> {
       pendingBattleTitle: 'Siege of ${targetProv.name}',
     );
     final kingdoms = state.kingdoms
-        .map((k) => k.id == targetKingdomId ? k.copyWith(relationToPlayer: k.relationToPlayer - 45) : k)
+        .map(
+          (k) => k.id == targetKingdomId
+              ? k.copyWith(relationToPlayer: k.relationToPlayer - 45)
+              : k,
+        )
         .toList();
     final event = ChronicleEvent(
       id: 'war_ev_${state.turn}_${DateTime.now().microsecondsSinceEpoch}',
@@ -210,7 +420,8 @@ class GameController extends Notifier<GameState> {
       year: state.year,
       season: state.season,
       title: 'War Declared on ${target.name}',
-      summary: 'Your host marches on ${targetProv.name}. Open Diplomacy to command the battle.',
+      summary:
+          'Your host marches on ${targetProv.name}. Open Diplomacy to command the battle.',
       tone: EventTone.danger,
     );
     unawaited(
@@ -232,17 +443,22 @@ class GameController extends Notifier<GameState> {
       seed: state.seed + state.turn * 97 + warId.hashCode,
     );
     final playerIsAttacker = war.attackerId == state.playerKingdomId;
-    final signedDelta = playerIsAttacker ? result.scoreDelta : -result.scoreDelta;
+    final signedDelta =
+        playerIsAttacker ? result.scoreDelta : -result.scoreDelta;
 
     final wars = state.wars
-        .map((w) => w.id == warId
-            ? w.copyWith(warScore: w.warScore + signedDelta, clearBattle: true)
-            : w)
+        .map(
+          (w) => w.id == warId
+              ? w.copyWith(warScore: w.warScore + signedDelta, clearBattle: true)
+              : w,
+        )
         .toList();
     final kingdoms = state.kingdoms
-        .map((k) => k.isPlayer
-            ? k.copyWith(manpower: k.manpower - result.manpowerLoss)
-            : k)
+        .map(
+          (k) => k.isPlayer
+              ? k.copyWith(manpower: k.manpower - result.manpowerLoss)
+              : k,
+        )
         .toList();
     final event = ChronicleEvent(
       id: 'bat_${state.turn}_${DateTime.now().microsecondsSinceEpoch}',
@@ -250,7 +466,8 @@ class GameController extends Notifier<GameState> {
       year: state.year,
       season: state.season,
       title: result.succeeded ? 'Battlefield Triumph' : 'Battlefield Setback',
-      summary: '${result.narrative} (${result.scoreDelta >= 0 ? '+' : ''}${result.scoreDelta} War Score, -${result.manpowerLoss} manpower).',
+      summary:
+          '${result.narrative} (${result.scoreDelta >= 0 ? '+' : ''}${result.scoreDelta} War Score, -${result.manpowerLoss} manpower).',
       tone: result.succeeded ? EventTone.triumph : EventTone.danger,
     );
     unawaited(
