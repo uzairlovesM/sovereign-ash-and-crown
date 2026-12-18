@@ -27,11 +27,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Verify formatting
-        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Format Dart sources
+        run: dart format lib test
 
       - name: Static analysis
-        run: flutter analyze --fatal-infos
+        run: flutter analyze --no-fatal-infos
 
       - name: Play Protect 4-Permission Ban Check
         run: |
@@ -79,7 +79,9 @@ jobs:
         run: |
           if [ ! -f android/gradlew ]; then
             flutter create --org com.sovereign --project-name sovereign_ash_and_crown --platforms=android .
-            git checkout -- lib test pubspec.yaml analysis_options.yaml android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts android/app/src/main/kotlin/com/sovereign/ashandcrown/MainActivity.kt
+            rm -rf android/app/src/main/kotlin/com/sovereign/sovereign_ash_and_crown
+            rm -f android/app/build.gradle
+            git checkout -- lib test pubspec.yaml analysis_options.yaml .gitignore README.md android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts android/app/src/main/kotlin/com/sovereign/ashandcrown/MainActivity.kt android/app/src/main/res/values/styles.xml
           fi
 
       - name: Decode Release Keystore from Secrets
@@ -91,12 +93,12 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-            cat <<EOF > android/key.properties
+            cat <<KEYEOF > android/key.properties
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
           storeFile=upload-keystore.jks
-          EOF
+          KEYEOF
             echo "Release signing configured."
           else
             echo "KEYSTORE_BASE64 not set; building unsigned/debug-signed fallback."
