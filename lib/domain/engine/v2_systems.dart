@@ -464,36 +464,37 @@ class V2Systems {
     return storylines[idx];
   }
 
+  /// Long-campaign epic victory thresholds so reigns span generations.
   static VictoryStatus evaluateVictory(GameState state) {
     final totalProvs = state.provinces.length;
     final owned = state.provincesOwnedBy(state.playerKingdomId).length;
-    if (totalProvs > 0 && owned / totalProvs >= 0.65) {
+    if (totalProvs > 0 && owned / totalProvs >= 0.80) {
       return const VictoryStatus(
         achieved: true,
-        title: 'Conquest Victory!',
-        summary: 'You command over 65% of the Shattered Continent.',
+        title: 'Imperial Conquest!',
+        summary: 'You command over 80% of the Shattered Continent.',
       );
     }
-    if (state.playerKingdom.treasury >= 2500) {
+    if (state.playerKingdom.treasury >= 8000) {
       return const VictoryStatus(
         achieved: true,
         title: 'Golden Hegemony!',
-        summary: 'Your treasury surpasses 2,500 gold—kings bow to your coin.',
+        summary: 'Your treasury surpasses 8,000 gold—kings bow to your coin.',
       );
     }
     final activeAllies =
         state.treaties.where((t) => t.involves(state.playerKingdomId)).length;
-    if (activeAllies >= 4) {
+    if (activeAllies >= 5) {
       return const VictoryStatus(
         achieved: true,
         title: 'Diplomatic Sovereign!',
-        summary: 'Four realms stand bound by your treaties and word.',
+        summary: 'Five realms stand bound by your sworn treaties.',
       );
     }
     return const VictoryStatus(
       achieved: false,
       title: 'In Progress',
-      summary: 'Hold 65% of provinces, 2,500 gold, or 4 active treaties to win.',
+      summary: 'Hold 80% of provinces, 8,000 gold, or 5 active treaties to win.',
     );
   }
 }
