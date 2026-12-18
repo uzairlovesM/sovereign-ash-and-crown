@@ -84,7 +84,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
-  void _openAdvisorSheet() {
+  void _openDispatchesSheet() {
     final state = ref.read(gameControllerProvider);
     final items = RoyalAdvisorEngine.analyze(state);
     showModalBottomSheet<void>(
@@ -98,12 +98,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
             Row(
               children: [
                 const Icon(
-                  Icons.psychology_rounded,
+                  Icons.mark_email_unread_rounded,
                   color: SovereignColors.goldLight,
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Royal Strategist AI Counsel',
+                  'Court Whispers & Dispatches',
                   style: Theme.of(ctx)
                       .textTheme
                       .titleLarge
@@ -136,11 +136,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
                       Text(item.reason),
                       const SizedBox(height: 6),
                       Text(
-                        '→ ${item.actionHint}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: SovereignColors.goldLight,
-                        ),
+                        item.actionHint,
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              fontStyle: FontStyle.italic,
+                              color: SovereignColors.goldLight,
+                            ),
                       ),
                     ],
                   ),
@@ -267,12 +267,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
             onPressed: () => TutorialOverlay.show(context),
           ),
           IconButton(
-            tooltip: 'AI Royal Advisor',
+            tooltip: 'Court Whispers & Dispatches',
             icon: const Icon(
-              Icons.psychology_rounded,
+              Icons.mark_email_unread_rounded,
               color: SovereignColors.goldLight,
             ),
-            onPressed: _openAdvisorSheet,
+            onPressed: _openDispatchesSheet,
           ),
           IconButton(
             tooltip: _autoTimer != null
