@@ -8,70 +8,37 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
   issues: write
 
 jobs:
-  full_check_and_build:
-    name: All Checks, Build & Full Error Report
+  quality_gate:
+    name: Worker 1 — Analyze, Audit & Tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Generate missing platform runner files (if needed)
-        run: |
-          if [ ! -f android/gradlew ]; then
-            flutter create --org com.sovereign --project-name sovereign_ash_and_crown --platforms=android .
-            rm -rf android/app/src/main/kotlin/com/sovereign/sovereign_ash_and_crown
-            rm -f android/app/build.gradle
-            git checkout -- lib test pubspec.yaml analysis_options.yaml .gitignore README.md android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts android/app/src/main/kotlin/com/sovereign/ashandcrown/MainActivity.kt android/app/src/main/res/values/styles.xml
-          fi
-
-      - name: Decode Release Keystore from Secrets
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-            cat <<KEYEOF > android/key.properties
-          storePassword=$KEYSTORE_PASSWORD
-          keyPassword=$KEY_PASSWORD
-          keyAlias=$KEY_ALIAS
-          storeFile=upload-keystore.jks
-          KEYEOF
-          fi
-
-      - name: Run ALL checks without stopping early
+      - name: Run full quality & security checks
         id: checks
         run: |
           set +e
           FAILED=0
-          REPORT="ci_full_report.txt"
+          REPORT="ci_quality_report.txt"
           : > "$REPORT"
 
           run_step() {
-            LABEL="$1"
-            shift
+            LABEL="$1"; shift
             echo "=== $LABEL ===" | tee -a "$REPORT"
-            OUT=$("$@" 2>&1)
-            RC=$?
+            OUT=$("$@" 2>&1); RC=$?
             if [ $RC -ne 0 ]; then
               FAILED=1
               echo "[FAIL rc=$RC] $LABEL" | tee -a "$REPORT"
@@ -85,56 +52,112 @@ jobs:
           run_step "flutter pub get" flutter pub get
           run_step "dart format" dart format lib test
           run_step "flutter analyze" flutter analyze --no-fatal-infos
+          run_step "Play Protect 4-perm ban" bash -c '! grep -qE "READ_SMS|RECEIVE_SMS|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|isAccessibilityTool" android/app/src/main/AndroidManifest.xml'
+          run_step "Secret pattern scan" bash -c '! grep -rnE "(sk-[A-Za-z0-9]{20,}|service_role|AIza[0-9A-Za-z\-_]{35})" lib/ android/ shaders/'
           run_step "flutter test" flutter test
-          run_step "build apk release" flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
-          run_step "build appbundle release" flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
 
           cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
           echo "failed=$FAILED" >> "$GITHUB_OUTPUT"
           exit 0
 
-      - name: Auto-report ALL errors to GitHub Issue
+      - name: Auto-report errors to GitHub Issue
         if: steps.checks.outputs.failed == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TITLE="[CI] Full Error Report"
-          BODY=$(printf "Commit: %s\n\n\`\`\`text\n%s\n\`\`\`" "${{ github.sha }}" "$(head -c 58000 ci_full_report.txt)")
+          BODY=$(printf "Commit: %s\n\n\`\`\`text\n%s\n\`\`\`" "${{ github.sha }}" "$(head -c 58000 ci_quality_report.txt)")
           EXISTING=$(gh issue list --state open --search "in:title $TITLE" --json number --jq '.[0].number // empty')
-          if [ -n "$EXISTING" ]; then
-            gh issue edit "$EXISTING" --body "$BODY"
-          else
-            gh issue create --title "$TITLE" --body "$BODY"
-          fi
+          [ -n "$EXISTING" ] && gh issue edit "$EXISTING" --body "$BODY" || gh issue create --title "$TITLE" --body "$BODY"
+          exit 1
 
-      - name: Close CI Error Issue on Full Green Pass
-        if: steps.checks.outputs.failed == '0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          EXISTING=$(gh issue list --state open --search "in:title [CI] Full Error Report" --json number --jq '.[0].number // empty')
-          if [ -n "$EXISTING" ]; then
-            gh issue close "$EXISTING" --comment "All CI checks and release builds PASSED on ${{ github.sha }}!"
-          fi
-
-      - name: Upload Build Artifacts
-        if: steps.checks.outputs.failed == '0'
-        uses: actions/upload-artifact@v4
+  build_apk:
+    name: Worker 2 — Signed Split & Universal APKs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          name: sovereign-ash-and-crown-release
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Bootstrap Android runner (if needed)
+        run: |
+          if [ ! -f android/gradlew ]; then
+            flutter create --org com.sovereign --project-name sovereign_ash_and_crown --platforms=android .
+            rm -rf android/app/src/main/kotlin/com/sovereign/sovereign_ash_and_crown android/app/build.gradle
+            git checkout -- lib test pubspec.yaml analysis_options.yaml .gitignore README.md android/gradle.properties android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts android/app/src/main/kotlin/com/sovereign/ashandcrown/MainActivity.kt android/app/src/main/res/values/styles.xml
+          fi
+
+      - name: Decode Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n" \
+              "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
+          fi
+
+      - run: flutter pub get
+      - run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+      - run: flutter build apk --release --obfuscate --split-debug-info=build/symbols
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-apks
           path: |
             build/app/outputs/flutter-apk/*.apk
-            build/app/outputs/bundle/release/*.aab
             build/symbols/
 
-      - name: Publish GitHub Release on Tag
-        if: steps.checks.outputs.failed == '0' && startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  build_aab:
+    name: Worker 3 — Signed App Bundle (AAB)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          files: |
-            build/app/outputs/flutter-apk/*.apk
-            build/app/outputs/bundle/release/*.aab
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
 
-      - name: Fail job if any check failed
-        if: steps.checks.outputs.failed == '1'
-        run: exit 1
+      - name: Bootstrap Android runner (if needed)
+        run: |
+          if [ ! -f android/gradlew ]; then
+            flutter create --org com.sovereign --project-name sovereign_ash_and_crown --platforms=android .
+            rm -rf android/app/src/main/kotlin/com/sovereign/sovereign_ash_and_crown android/app/build.gradle
+            git checkout -- lib test pubspec.yaml analysis_options.yaml .gitignore README.md android/gradle.properties android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts android/app/src/main/kotlin/com/sovereign/ashandcrown/MainActivity.kt android/app/src/main/res/values/styles.xml
+          fi
+
+      - name: Decode Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n" \
+              "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
+          fi
+
+      - run: flutter pub get
+      - run: flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sovereign-aab
+          path: build/app/outputs/bundle/release/*.aab

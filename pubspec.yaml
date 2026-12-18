@@ -24,6 +24,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/
+    - assets/images/
   shaders:
     - shaders/ash_fog.frag
 
