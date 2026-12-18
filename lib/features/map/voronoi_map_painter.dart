@@ -10,7 +10,8 @@ import '../../domain/models/province.dart';
 
 /// Realistic 16th-century engraved cartographic atlas painter.
 /// Features coastal ripple bands, rhumb windrose lines, mountain hachures,
-/// forest clusters, 4 map modes, animated trade caravans, and siege rings.
+/// forest clusters, 4 map modes, animated trade caravans, siege rings,
+/// rotating compass bezel, and live seasonal weather particles.
 class VoronoiMapPainter extends CustomPainter {
   VoronoiMapPainter({
     required this.state,
@@ -110,7 +111,6 @@ class VoronoiMapPainter extends CustomPainter {
       }
       canvas.drawPath(path, Paint()..color = fillColor);
 
-      // Subtle inner topographic highlight for depth
       canvas.save();
       canvas.clipPath(path);
       canvas.drawPath(
@@ -236,9 +236,32 @@ class VoronoiMapPainter extends CustomPainter {
       }
     }
 
-    // 8. Ornate antique compass rose & double atlas border frame
+    // 8. Live seasonal weather particles across the living map
+    _drawSeasonalParticles(canvas, size);
+
+    // 9. Ornate antique compass rose with rotating bezel & double border frame
     _drawCompassRose(canvas, compassCenter, 44);
     _drawAtlasBorder(canvas, size);
+  }
+
+  void _drawSeasonalParticles(Canvas canvas, Size size) {
+    final season = state.season;
+    final Color color = switch (season) {
+      'Winter' => Colors.white.withValues(alpha: 0.45),
+      'Autumn' => const Color(0xFFD98B3E).withValues(alpha: 0.38),
+      'Spring' => const Color(0xFF9FE3B0).withValues(alpha: 0.30),
+      _ => SovereignColors.goldLight.withValues(alpha: 0.28),
+    };
+    final paint = Paint()..color = color;
+    final rng = Random(77);
+    for (var i = 0; i < 28; i++) {
+      final bx = rng.nextDouble() * size.width;
+      final by = rng.nextDouble() * size.height;
+      final dx = (bx + pulse * (season == 'Autumn' ? 95 : 42)) % size.width;
+      final dy = (by + pulse * (season == 'Winter' ? 110 : 60)) % size.height;
+      final radius = season == 'Winter' ? 2.1 : 1.7;
+      canvas.drawCircle(Offset(dx, dy), radius, paint);
+    }
   }
 
   Color _resolveProvinceColor(Province prov, Kingdom? owner) {
@@ -285,7 +308,6 @@ class VoronoiMapPainter extends CustomPainter {
           ..lineTo(peak.dx, peak.dy - 7)
           ..lineTo(peak.dx + 11, peak.dy + 9);
         canvas.drawPath(mountain, stroke);
-        // Right-slope hachure shading
         canvas.drawLine(peak + const Offset(0, -7), peak + const Offset(4, 9), stroke);
         canvas.drawLine(peak + const Offset(3, -1), peak + const Offset(7, 9), stroke);
       }
@@ -318,6 +340,17 @@ class VoronoiMapPainter extends CustomPainter {
       ..strokeWidth = 1.4;
     canvas.drawCircle(center, radius, gold);
     canvas.drawCircle(center, radius * 0.76, gold);
+
+    // Subtle animated outer compass bezel marker
+    final bezelAngle = pulse * 2 * pi;
+    final bezelPos =
+        center + Offset(cos(bezelAngle) * radius, sin(bezelAngle) * radius);
+    canvas.drawCircle(
+      bezelPos,
+      3.0,
+      Paint()..color = SovereignColors.goldLight,
+    );
+
     final fill = Paint()..color = SovereignColors.goldLight.withValues(alpha: 0.78);
     for (var i = 0; i < 8; i++) {
       final angle = i * (pi / 4);
