@@ -29,6 +29,57 @@ class DiplomacyScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          // Live AAA Siege Battle Hero Banner
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Stack(
+              alignment: Alignment.bottomLeft,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Image.asset(
+                    'assets/images/battle_banner.jpg',
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: SovereignColors.slateElevated,
+                      child: const Center(
+                        child: Icon(
+                          Icons.gavel_rounded,
+                          size: 48,
+                          color: SovereignColors.crimson,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.85),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: Text(
+                    state.wars.isEmpty
+                        ? 'Uneasy Peace  •  ${state.treaties.length} Active Treaties'
+                        : '${state.wars.length} Active War(s) Across the Realm',
+                    style: const TextStyle(
+                      color: SovereignColors.goldLight,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           // Live Kingdom Power Rankings Leaderboard
           Card(
             child: Padding(
