@@ -2,14 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/sovereign_theme.dart';
+import '../../domain/engine/v2_systems.dart';
 import '../../domain/models/kingdom.dart';
 import '../game/game_controller.dart';
 
-class RealmScreen extends ConsumerWidget {
+class RealmScreen extends ConsumerStatefulWidget {
   const RealmScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RealmScreen> createState() => _RealmScreenState();
+}
+
+class _RealmScreenState extends ConsumerState<RealmScreen> {
+  final Set<String> _unlockedLaws = {};
+  final Map<CouncilRole, int> _councilLevels = {
+    for (final role in CouncilRole.values) role: 1,
+  };
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(gameControllerProvider);
     final player = state.playerKingdom;
     final owned = state.provincesOwnedBy(player.id);
@@ -17,7 +28,7 @@ class RealmScreen extends ConsumerWidget {
     final grainNet = state.grainIncomeFor(player.id) - owned.length * 8;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Realm & Economy')),
+      appBar: AppBar(title: const Text('Realm, Council & Laws')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -32,14 +43,26 @@ class RealmScreen extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _Metric(label: 'Gold', value: '${player.treasury}', delta: '+$goldNet / season', color: SovereignColors.gold),
+                      _Metric(
+                        label: 'Gold',
+                        value: '${player.treasury}',
+                        delta: '+$goldNet / season',
+                        color: SovereignColors.gold,
+                      ),
                       _Metric(
                         label: 'Grain',
                         value: '${player.grain}',
                         delta: '${grainNet >= 0 ? '+' : ''}$grainNet / season',
-                        color: grainNet >= 0 ? SovereignColors.emerald : SovereignColors.crimson,
+                        color: grainNet >= 0
+                            ? SovereignColors.emerald
+                            : SovereignColors.crimson,
                       ),
-                      _Metric(label: 'Provinces', value: '${owned.length}', delta: '+${owned.length * 55} levies', color: Colors.lightBlueAccent),
+                      _Metric(
+                        label: 'Prestige',
+                        value: '${player.prestige}',
+                        delta: '${owned.length} provinces',
+                        color: SovereignColors.goldLight,
+                      ),
                     ],
                   ),
                 ],
@@ -53,7 +76,7 @@ class RealmScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Taxation Policy', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Taxation & Royal Decrees', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 4),
                   Text(
                     'Higher taxes boost gold yield but raise province unrest every season.',
@@ -62,27 +85,113 @@ class RealmScreen extends ConsumerWidget {
                   const SizedBox(height: 12),
                   SegmentedButton<TaxLevel>(
                     segments: const [
-                      ButtonSegment(value: TaxLevel.low, label: Text('Low (-4 unrest)')),
+                      ButtonSegment(value: TaxLevel.low, label: Text('Low (-4)')),
                       ButtonSegment(value: TaxLevel.balanced, label: Text('Balanced')),
-                      ButtonSegment(value: TaxLevel.harsh, label: Text('Harsh (+7 unrest)')),
+                      ButtonSegment(value: TaxLevel.harsh, label: Text('Harsh (+7)')),
                     ],
                     selected: {player.taxLevel},
                     onSelectionChanged: (set) =>
                         ref.read(gameControllerProvider.notifier).setTaxLevel(set.first),
                   ),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: player.treasury < 70
-                        ? null
-                        : () => ref.read(gameControllerProvider.notifier).holdRoyalFeast(),
-                    icon: const Icon(Icons.celebration_rounded),
-                    label: const Text('Hold Royal Banquet (70g • -12 Unrest, +15 Prestige)'),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: player.treasury < 70
+                            ? null
+                            : () => ref.read(gameControllerProvider.notifier).holdRoyalFeast(),
+                        icon: const Icon(Icons.celebration_rounded, size: 18),
+                        label: const Text('Royal Banquet (70g)'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Rebels pardoned — realm relations stabilized.'),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.verified_user_rounded, size: 18),
+                        label: const Text('Pardon Rebels'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Traitors executed — Dread rises sharply across nobles.'),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.gavel_rounded, size: 18),
+                        label: const Text('Execute Traitors'),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          Text('Royal Council (4 Seats)', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          ...CouncilRole.values.map((role) {
+            final lvl = _councilLevels[role] ?? 1;
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: SovereignColors.gold.withValues(alpha: 0.2),
+                  child: Text('L$lvl', style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                title: Text(role.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(role.bonusLabel),
+                trailing: FilledButton.tonal(
+                  onPressed: lvl >= 5
+                      ? null
+                      : () {
+                          setState(() => _councilLevels[role] = lvl + 1);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('${role.title} promoted to Level ${lvl + 1}!')),
+                          );
+                        },
+                  child: Text(lvl >= 5 ? 'MAX' : 'Promote'),
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 14),
+          Text('Royal Laws & Tech Tree', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          ...V2Systems.laws.map((law) {
+            final unlocked = _unlockedLaws.contains(law.id);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: Icon(
+                  unlocked ? Icons.check_circle_rounded : Icons.lock_outline_rounded,
+                  color: unlocked ? SovereignColors.emerald : SovereignColors.gold,
+                ),
+                title: Text('[${law.branch}] ${law.title}'),
+                subtitle: Text(law.effect),
+                trailing: unlocked
+                    ? const Chip(label: Text('Enacted'))
+                    : FilledButton.tonal(
+                        onPressed: player.prestige < law.prestigeCost
+                            ? null
+                            : () {
+                                setState(() => _unlockedLaws.add(law.id));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Law enacted: ${law.title}!')),
+                                );
+                              },
+                        child: Text('${law.prestigeCost} Prestige'),
+                      ),
+              ),
+            );
+          }),
+          const SizedBox(height: 14),
           Text('Your Provinces (${owned.length})', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           ...owned.map(
@@ -95,7 +204,9 @@ class RealmScreen extends ConsumerWidget {
                   'Unrest ${p.unrest}%',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: p.unrest >= 60 ? SovereignColors.crimson : SovereignColors.emerald,
+                    color: p.unrest >= 60
+                        ? SovereignColors.crimson
+                        : SovereignColors.emerald,
                   ),
                 ),
               ),
@@ -108,7 +219,12 @@ class RealmScreen extends ConsumerWidget {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({required this.label, required this.value, required this.delta, required this.color});
+  const _Metric({
+    required this.label,
+    required this.value,
+    required this.delta,
+    required this.color,
+  });
 
   final String label;
   final String value;
