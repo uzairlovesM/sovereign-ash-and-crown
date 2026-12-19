@@ -1,0 +1,22 @@
+name: Publish Release on Tag
+on:
+  push:
+    tags:
+      - "v*"
+permissions:
+  contents: write
+jobs:
+  attach-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "Sovereign: Ash & Crown ${GITHUB_REF_NAME}" \
+              --notes-file RELEASE_NOTES_v17.0.0.md \
+              --latest
+          fi
