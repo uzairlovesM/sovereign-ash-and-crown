@@ -7,9 +7,11 @@ import '../diplomacy/diplomacy_screen.dart';
 import '../intro/tutorial_overlay.dart';
 import '../map/map_screen.dart';
 import '../realm/realm_screen.dart';
+import '../research/research_and_armies_screen.dart';
 
-/// Responsive shell with persistent 1-tap Map navigation, smooth fade/scale
-/// tab transitions, tactile haptics, and first-time onboarding tutorial.
+/// Responsive shell with persistent 1-tap Map navigation, Era/Research/Army
+/// command hub, smooth fade/scale tab transitions, tactile haptics, and
+/// first-time onboarding tutorial.
 class SovereignShell extends StatefulWidget {
   const SovereignShell({super.key});
 
@@ -40,6 +42,7 @@ class _SovereignShellState extends State<SovereignShell> {
 
   static const _screens = <Widget>[
     MapScreen(),
+    ResearchAndArmiesScreen(),
     RealmScreen(),
     CourtScreen(),
     DiplomacyScreen(),
@@ -51,6 +54,11 @@ class _SovereignShellState extends State<SovereignShell> {
       icon: Icon(Icons.map_outlined),
       selectedIcon: Icon(Icons.map_rounded),
       label: 'Map',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.science_outlined),
+      selectedIcon: Icon(Icons.science_rounded),
+      label: 'Era & Tech',
     ),
     NavigationDestination(
       icon: Icon(Icons.account_balance_outlined),
@@ -118,6 +126,11 @@ class _SovereignShellState extends State<SovereignShell> {
                         icon: Icon(Icons.map_outlined),
                         selectedIcon: Icon(Icons.map_rounded),
                         label: Text('Map'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.science_outlined),
+                        selectedIcon: Icon(Icons.science_rounded),
+                        label: Text('Era & Tech'),
                       ),
                       NavigationRailDestination(
                         icon: Icon(Icons.account_balance_outlined),
