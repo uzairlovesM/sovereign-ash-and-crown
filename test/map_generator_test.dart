@@ -4,12 +4,12 @@ import 'package:sovereign_ash_and_crown/domain/engine/grand_ai_and_math.dart';
 import 'package:sovereign_ash_and_crown/domain/engine/map_generator.dart';
 
 void main() {
-  test('MapGenerator produces deterministic 2400x1700 continent with 10 kingdoms', () {
+  test('MapGenerator produces deterministic 3200x2200 mega-continent with 18 kingdoms', () {
     final a = MapGenerator.generateWorld(42);
     final b = MapGenerator.generateWorld(42);
 
-    expect(a.kingdoms.length, 10);
-    expect(a.provinces.length, greaterThanOrEqualTo(50));
+    expect(a.kingdoms.length, 18);
+    expect(a.provinces.length, greaterThanOrEqualTo(80));
     expect(a.provinces.length, b.provinces.length);
     expect(a.provinces.first.name, b.provinces.first.name);
     expect(a.provinces.every((p) => p.polygon.length >= 3), isTrue);
