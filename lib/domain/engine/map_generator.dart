@@ -8,30 +8,29 @@ import '../models/kingdom.dart';
 import '../models/province.dart';
 import '../models/ruler.dart';
 
-/// Generates a MASSIVE 2400x1700 deterministic Voronoi continent with
-/// 55–70+ organic provinces and 10 distinct kingdoms using half-plane
-/// polygon clipping + Lloyd relaxation (zero external dependencies).
+/// Generates a MASSIVE 3200x2200 deterministic Voronoi mega-continent with
+/// 90–115+ organic provinces and 18 distinct sovereign kingdoms using
+/// half-plane polygon clipping + Lloyd relaxation.
 class MapGenerator {
   const MapGenerator._();
 
-  static const double worldWidth = 2400;
-  static const double worldHeight = 1700;
+  static const double worldWidth = 3200;
+  static const double worldHeight = 2200;
 
-  static const List<String> _provinceNames = [
-    'Alderkeep', 'Ashford', 'Blackmarsh', 'Bramblevale', 'Cinderfall',
-    'Crowspire', 'Duskwatch', 'Ebonhold', 'Frostmere', 'Gilded Reach',
-    'Grayhaven', 'Highspire', 'Ironford', 'Kingsgate', 'Larkspur',
-    'Mistwood', 'Northwatch', 'Oakhaven', 'Pale Ridge', 'Redbarrow',
-    'Rookstead', 'Saltwind', 'Shadowfen', 'Silverbrook', 'Stonebridge',
-    'Sunspire', 'Thornwall', 'Valeheart', 'Westmarch', 'Wyrmcrest',
-    'Amberfield', 'Barrowden', 'Coldwater', 'Deepwood', 'Eastgate',
-    'Goldcrest', 'Hearthstone', 'Millford', 'Oldcrown', 'Pinehold',
-    'Ravenloft', 'Stormharbor', 'Whitecliff', 'Bloodpine', 'Dawnwatch',
-    'Emberkeep', 'Foghollow', 'Greystone', 'Hawkspire', 'Ivoryport',
-    'Jadevale', 'Kestrelrun', 'Lionhearth', 'Moonreach', 'Nightfall',
-    'Ochreland', 'Pewterford', 'Quartzridge', 'Redhaven', 'Sablewood',
-    'Thornkeep', 'Umberglen', 'Verdant', 'Wolfsbane', 'Yewbridge',
-    'Zephyrmarch', 'Briarwood', 'Copperhill', 'Driftshore', 'Eldergate',
+  static const List<String> _provincePrefixes = [
+    'Alder', 'Ash', 'Black', 'Bramble', 'Cinder', 'Crow', 'Dusk', 'Ebon',
+    'Frost', 'Gild', 'Gray', 'High', 'Iron', 'Kings', 'Lark', 'Mist',
+    'North', 'Oak', 'Pale', 'Red', 'Rook', 'Salt', 'Shadow', 'Silver',
+    'Stone', 'Sun', 'Thorn', 'Vale', 'West', 'Wyrm', 'Amber', 'Barrow',
+    'Cold', 'Deep', 'East', 'Gold', 'Hearth', 'Mill', 'Old', 'Pine',
+    'Raven', 'Storm', 'White', 'Blood', 'Dawn', 'Ember', 'Fog', 'Hawk',
+  ];
+
+  static const List<String> _provinceSuffixes = [
+    'keep', 'ford', 'marsh', 'vale', 'fall', 'spire', 'watch', 'hold',
+    'mere', 'reach', 'haven', 'gate', 'wood', 'barrow', 'wind', 'fen',
+    'brook', 'bridge', 'wall', 'crest', 'field', 'water', 'stone', 'cliff',
+    'port', 'ridge', 'glen', 'moor', 'march', 'crown', 'hall', 'pass',
   ];
 
   static const List<
@@ -52,6 +51,14 @@ class MapGenerator {
     (name: 'Amber League', color: 0xFF9C8436, personality: AiPersonality.greedy, dynasty: 'Vespera', motto: 'Coin Outlasts Swords'),
     (name: 'Obsidian Compact', color: 0xFF524B61, personality: AiPersonality.expansionist, dynasty: 'Dreadmoor', motto: 'Shadows Own the Night'),
     (name: 'Verdant Barony', color: 0xFF5D8A4E, personality: AiPersonality.honorable, dynasty: 'Greenhall', motto: 'Roots Deep, Spears High'),
+    (name: 'Saltwind Armada', color: 0xFF2E6F7E, personality: AiPersonality.greedy, dynasty: 'Maris', motto: 'Tides Obey the Bold'),
+    (name: 'Ravenloft Earldom', color: 0xFF6B4249, personality: AiPersonality.paranoid, dynasty: 'Corvus', motto: 'Silence Keeps the Gate'),
+    (name: 'Dawnwatch Order', color: 0xFFC28E46, personality: AiPersonality.honorable, dynasty: 'Halcyon', motto: 'First Light, Last Stand'),
+    (name: 'Stormharbor Free', color: 0xFF435B8C, personality: AiPersonality.greedy, dynasty: 'Vael', motto: 'Trade Through Tempests'),
+    (name: 'Bloodpine Clan', color: 0xFF8F3532, personality: AiPersonality.expansionist, dynasty: 'Korr', motto: 'Take What Holds'),
+    (name: 'Ivory Duchy', color: 0xFF8A806E, personality: AiPersonality.honorable, dynasty: 'Montclair', motto: 'Oath Before Crown'),
+    (name: 'Shadowfen Syndicate', color: 0xFF4A5E54, personality: AiPersonality.paranoid, dynasty: 'Nightwell', motto: 'Secrets Rule Kings'),
+    (name: 'Copperhill Principality', color: 0xFFA36841, personality: AiPersonality.expansionist, dynasty: 'Bramwell', motto: 'Hammered in Flame'),
   ];
 
   static GameState generateWorld(int seed) {
@@ -73,7 +80,7 @@ class MapGenerator {
     for (var i = 0; i < landSites.length; i++) {
       for (var j = i + 1; j < landSites.length; j++) {
         final dist = (landSites[i] - landSites[j]).distance;
-        if (dist < 285 || _polygonsNear(polygons[i], polygons[j], 18)) {
+        if (dist < 300 || _polygonsNear(polygons[i], polygons[j], 18)) {
           adjacency[i].add(j);
           adjacency[j].add(i);
         }
@@ -85,6 +92,7 @@ class MapGenerator {
     final rulerNames = [
       'Alistair', 'Sabine', 'Cassian', 'Maren', 'Torin', 'Lyra',
       'Edric', 'Nadia', 'Garrick', 'Helena', 'Roderick', 'Vesper',
+      'Kael', 'Isolde', 'Cedric', 'Aurelia', 'Darius', 'Selene',
     ];
     final traitPool = [
       'Ambitious', 'Shrewd', 'Just', 'Paranoid', 'Chivalrous', 'Scholar',
@@ -120,11 +128,11 @@ class MapGenerator {
           rulerId: rulerId,
           treasury: k == 0 ? 280 : rng.rangeInt(180, 340),
           grain: rng.rangeInt(150, 280),
-          manpower: rng.rangeInt(950, 1650),
+          manpower: rng.rangeInt(950, 1750),
           prestige: k == 0 ? 80 : rng.rangeInt(60, 140),
           dread: rng.rangeInt(5, 25),
           personality: tpl.personality,
-          relationToPlayer: k == 0 ? 100 : rng.rangeInt(-25, 35),
+          relationToPlayer: k == 0 ? 100 : rng.rangeInt(-30, 35),
           taxLevel: TaxLevel.balanced,
           isPlayer: k == 0,
         ),
@@ -137,7 +145,15 @@ class MapGenerator {
       capitalIndices.add((k * step) % landSites.length);
     }
 
-    final names = List<String>.from(_provinceNames);
+    final usedNames = <String>{};
+    String makeProvinceName(int idx) {
+      final pre = _provincePrefixes[idx % _provincePrefixes.length];
+      final suf = _provinceSuffixes[(idx * 7) % _provinceSuffixes.length];
+      final candidate = '$pre$suf';
+      if (usedNames.add(candidate)) return candidate;
+      return '$pre$suf ${idx + 1}';
+    }
+
     final provinces = <Province>[];
     for (var i = 0; i < landSites.length; i++) {
       var bestK = 0;
@@ -168,7 +184,7 @@ class MapGenerator {
       provinces.add(
         Province(
           id: i,
-          name: names[i % names.length],
+          name: makeProvinceName(i),
           center: landSites[i],
           polygon: polygons[i],
           neighborIds: adjacency[i].toList()..sort(),
@@ -189,9 +205,9 @@ class MapGenerator {
       turn: 0,
       year: 1142,
       season: 'Spring',
-      title: 'The Grand Continent Awakens',
+      title: 'Eighteen Crowns Awaken',
       summary:
-          'Ten sovereign realms claim ${provinces.length} provinces across the Shattered Continent. Research techs, raise armies, and rule through generations.',
+          'Eighteen sovereign realms contest ${provinces.length} provinces across the mega-continent. Research techs, raise armies, and rule across generations.',
       tone: EventTone.neutral,
     );
 
@@ -212,10 +228,10 @@ class MapGenerator {
 
   static List<Offset> _generateContinentSites(SeededRng rng) {
     final sites = <Offset>[];
-    const cols = 10;
-    const rows = 8;
-    const padX = 150.0;
-    const padY = 120.0;
+    const cols = 12;
+    const rows = 10;
+    const padX = 160.0;
+    const padY = 130.0;
     final cellW = (worldWidth - padX * 2) / cols;
     final cellH = (worldHeight - padY * 2) / rows;
     const center = Offset(worldWidth / 2, worldHeight / 2);
@@ -231,7 +247,7 @@ class MapGenerator {
         final nx = (px - center.dx) / (worldWidth * 0.45);
         final ny = (py - center.dy) / (worldHeight * 0.45);
         final radial = sqrt(nx * nx + ny * ny);
-        if (radial < 1.08 || rng.chance(0.20)) {
+        if (radial < 1.12 || rng.chance(0.24)) {
           sites.add(Offset(px, py));
         }
       }
@@ -258,7 +274,7 @@ class MapGenerator {
           final cx = poly.fold<double>(0, (s, p) => s + p.dx) / poly.length;
           final cy = poly.fold<double>(0, (s, p) => s + p.dy) / poly.length;
           next.add(
-            Offset(cx.clamp(110, worldWidth - 110), cy.clamp(95, worldHeight - 95)),
+            Offset(cx.clamp(115, worldWidth - 115), cy.clamp(100, worldHeight - 100)),
           );
         }
       }
@@ -335,7 +351,7 @@ class MapGenerator {
   static Biome _pickBiome(Offset point, SeededRng rng) {
     final nx = (point.dx - worldWidth / 2).abs() / (worldWidth / 2);
     final ny = (point.dy - worldHeight / 2).abs() / (worldHeight / 2);
-    if (nx > 0.68 || ny > 0.68) return Biome.coast;
+    if (nx > 0.70 || ny > 0.70) return Biome.coast;
     if (point.dy < worldHeight * 0.34 && rng.chance(0.55)) return Biome.highland;
     if (point.dy > worldHeight * 0.68 && rng.chance(0.45)) return Biome.desert;
     return rng.chance(0.5) ? Biome.plains : Biome.forest;
