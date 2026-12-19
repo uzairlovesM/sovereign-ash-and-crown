@@ -7,6 +7,7 @@ import '../../core/theme/sovereign_theme.dart';
 import '../../domain/engine/grand_ai_and_math.dart';
 import '../game/game_controller.dart';
 import '../game/grand_systems_controller.dart';
+import 'codex_browser_screen.dart';
 
 /// Unified Grand Strategy Systems Hub:
 /// - Real Daily Clock (1s = 1 day at 1x, Pause / 1x / 2x / 5x)
@@ -15,6 +16,7 @@ import '../game/grand_systems_controller.dart';
 /// - Multi-Army Recruit / March / Disband Command Desk
 /// - Unified EconomyMath monthly ledger preview
 /// - 5-Slot SHA-256 Verified Saves (Android/data/<pkg>/files/saves/)
+/// - Direct 1-tap gateway to the 110-entry Grand World Codex
 class ResearchAndArmiesScreen extends ConsumerStatefulWidget {
   const ResearchAndArmiesScreen({super.key});
 
@@ -79,7 +81,33 @@ class _ResearchAndArmiesScreenState
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // 1. Historical Era Progression Card
+          // 1-tap Grand World Codex Gateway (110 entries)
+          Card(
+            color: SovereignColors.slateElevated,
+            child: ListTile(
+              leading: const Icon(
+                Icons.menu_book_rounded,
+                color: SovereignColors.goldLight,
+              ),
+              title: const Text(
+                'Grand World Codex (110 Entries)',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: const Text(
+                '24 Buildings • 12 Units • 6 Trade Nodes • 20 Dip • 12 Offices • Disasters',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CodexBrowserScreen(),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Historical Era Progression Card
           Card(
             color: SovereignColors.gold.withValues(alpha: 0.14),
             child: Padding(
@@ -105,7 +133,7 @@ class _ResearchAndArmiesScreenState
             ),
           ),
           const SizedBox(height: 12),
-          // 2. Unified Exact EconomyMath Monthly Ledger
+          // Unified Exact EconomyMath Monthly Ledger
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -135,7 +163,7 @@ class _ResearchAndArmiesScreenState
             ),
           ),
           const SizedBox(height: 14),
-          // 3. Multiple Armies Command Desk
+          // Multiple Armies Command Desk
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -192,7 +220,10 @@ class _ResearchAndArmiesScreenState
                               army.id,
                               prov.neighborIds.first,
                             ),
-                            icon: const Icon(Icons.directions_walk_rounded, size: 16),
+                            icon: const Icon(
+                              Icons.directions_walk_rounded,
+                              size: 16,
+                            ),
                             label: const Text('March Neighbor'),
                           ),
                         if (sys.armies.length > 1)
@@ -208,7 +239,7 @@ class _ResearchAndArmiesScreenState
             );
           }),
           const SizedBox(height: 14),
-          // 4. Prerequisite-Gated Research Tree (12 Techs)
+          // Prerequisite-Gated Research Tree (12 Techs)
           Text(
             'Research Tree (${sys.unlockedTech.length}/${ResearchTree.nodes.length} Unlocked)',
             style: Theme.of(context).textTheme.titleMedium,
@@ -273,7 +304,7 @@ class _ResearchAndArmiesScreenState
             );
           }),
           const SizedBox(height: 14),
-          // 5. Verified SHA-256 External Storage Save Slots
+          // Verified SHA-256 External Storage Save Slots
           Text(
             'Verified Saves (Android/data/<pkg>/files/saves/)',
             style: Theme.of(context).textTheme.titleMedium,
