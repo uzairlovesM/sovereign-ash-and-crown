@@ -1,7 +1,7 @@
 name: sovereign_ash_and_crown
-description: "Sovereign: Ash & Crown — Zero-asset procedural medieval grand strategy game in Flutter."
+description: "Sovereign: Ash & Crown — Offline-first procedural medieval grand strategy game in Flutter."
 publish_to: "none"
-version: 1.0.0+1
+version: 17.0.0+17
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
