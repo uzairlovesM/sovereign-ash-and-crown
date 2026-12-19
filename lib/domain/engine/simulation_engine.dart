@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../../core/rng/seeded_rng.dart';
 import '../models/chronicle_event.dart';
 import '../models/game_state.dart';
@@ -6,178 +8,109 @@ import '../models/province.dart';
 import '../models/ruler.dart';
 import '../models/treaty.dart';
 import '../models/war.dart';
+import 'ai_supreme_brain.dart';
+import 'ai_supreme_simulation_bridge.dart';
 
-/// Pure deterministic turn simulator with TRUE living AI:
-/// - AI kingdoms dynamically balance taxes, fortify borders, and manage unrest
-/// - AI vs AI wars & border annexations reshape the continent organically
-/// - AI counter-pushes in wars based on manpower and ruler War stat
-/// - Seasonal economy curves, dread deterrence & multi-generation succession
+/// Pure deterministic turn simulator integrated with the v16 36-question
+/// [AiSupremeBrain] and [AiSupremeSimulationBridge].
+///
+/// Handles seasonal economy curves, transparent unrest & rebellion logic,
+/// active war progression & annexations, AI-vs-AI & AI-vs-Player grand
+/// strategy decisions, grudge memory, treaty expiry, dynasty succession,
+/// and atmospheric chronicle dispatches.
 class SimulationEngine {
   const SimulationEngine._();
 
-  static const List<String> _seasons = ['Spring', 'Summer', 'Autumn', 'Winter'];
+  static const _seasons = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
+  /// Lightweight in-session memory cache keyed by game seed so existing callers
+  /// of [advanceTurn] automatically benefit from persistent AI grudges,
+  /// aggressive expansion, spy alert levels, and war exhaustion.
+  static final Map<int, AiMemoryBank> _memoryBySeed = <int, AiMemoryBank>{};
+
+  /// Returns the current [AiMemoryBank] tracked for [seed].
+  static AiMemoryBank memoryForSeed(int seed) =>
+      _memoryBySeed[seed] ?? const AiMemoryBank();
+
+  /// Replaces the cached [AiMemoryBank] for [seed] (used when loading a save).
+  static void restoreMemory(int seed, AiMemoryBank memory) {
+    _memoryBySeed[seed] = memory;
+  }
+
+  /// Clears cached memory for [seed] (used when starting a fresh campaign).
+  static void resetMemory(int seed) {
+    _memoryBySeed.remove(seed);
+  }
+
+  /// Backward-compatible turn advance entrypoint wired directly into
+  /// [AiSupremeSimulationBridge].
   static GameState advanceTurn(GameState state) {
+    final result = advanceTurnWithMemory(state, memoryForSeed(state.seed));
+    _memoryBySeed[state.seed] = result.memory;
+    return result.state;
+  }
+
+  /// Pure functional variant returning the updated [GameState], updated
+  /// [AiMemoryBank], and every [AiDecision] executed this turn.
+  static AiTurnStepResult advanceTurnWithMemory(
+    GameState state,
+    AiMemoryBank memory,
+  ) {
     final nextTurn = state.turn + 1;
     final rng = SeededRng(state.seed + nextTurn * 31);
     final newYear = 1142 + (nextTurn ~/ 4);
-    final seasonIdx = nextTurn % 4;
-    final newSeason = _seasons[seasonIdx];
+    final newSeason = _seasons[nextTurn % 4];
     final newChronicles = List<ChronicleEvent>.from(state.chronicles);
     final newLegacy = List<LegacyRecord>.from(state.legacy);
 
-    // Seasonal economic multipliers
-    final seasonGoldMult = seasonIdx == 1 ? 1.10 : 1.0; // Summer Trade
-    final seasonGrainMult = switch (seasonIdx) {
-      0 => 1.10, // Spring Planting
-      2 => 1.15, // Autumn Harvest
-      3 => 0.88, // Winter Frost
+    // Seasonal modifiers (Spring growth, Summer bounty, Autumn trade, Winter attrition)
+    final goldSeasonMult = switch (newSeason) {
+      'Autumn' => 1.12,
+      'Winter' => 0.90,
+      'Summer' => 1.05,
+      _ => 1.0,
+    };
+    final grainSeasonMult = switch (newSeason) {
+      'Summer' => 1.25,
+      'Autumn' => 1.10,
+      'Winter' => 0.72,
       _ => 1.0,
     };
 
-    // 1. Update kingdom resources + Smart AI tax balancing
+    // 1. Update kingdom resources with seasonal economy curves
     var kingdoms = state.kingdoms.map((k) {
-      final owned = state.provincesOwnedBy(k.id);
-      final goldDelta = (state.goldIncomeFor(k.id) * seasonGoldMult).round();
-      final grainDelta =
-          (state.grainIncomeFor(k.id) * seasonGrainMult).round() -
-              owned.length * 8;
-      final manpowerGain = owned.length * 55;
-      var updatedTax = k.taxLevel;
-      if (!k.isPlayer) {
-        final avgUnrest = owned.isEmpty
-            ? 0
-            : owned.fold<int>(0, (s, p) => s + p.unrest) / owned.length;
-        if (avgUnrest >= 50) {
-          updatedTax = TaxLevel.low;
-        } else if (k.treasury < 110 && k.personality == AiPersonality.greedy) {
-          updatedTax = TaxLevel.harsh;
-        } else {
-          updatedTax = TaxLevel.balanced;
-        }
-      }
+      final ownedCount = state.provincesOwnedBy(k.id).length;
+      final goldDelta = (state.goldIncomeFor(k.id) * goldSeasonMult).round();
+      final grainYield = (state.grainIncomeFor(k.id) * grainSeasonMult).round();
+      final grainDelta = grainYield - ownedCount * 8;
+      final manpowerGain = ownedCount * (newSeason == 'Winter' ? 35 : 55);
       return k.copyWith(
         treasury: (k.treasury + goldDelta).clamp(0, 999999),
         grain: (k.grain + grainDelta).clamp(0, 999999),
         manpower: k.manpower + manpowerGain,
-        taxLevel: updatedTax,
       );
     }).toList();
 
-    // 2. Update province unrest (transparent tax, dread deterrence & famine)
-    final playerK = kingdoms.firstWhere((k) => k.id == state.playerKingdomId);
-    final taxUnrest = switch (playerK.taxLevel) {
-      TaxLevel.low => -4,
-      TaxLevel.balanced => -1,
-      TaxLevel.harsh => 7,
-    };
-    final faminePenalty = playerK.grain <= 0 ? 10 : 0;
-    final dreadRelief = playerK.dread >= 50 ? -2 : 0;
-
+    // 2. Update province unrest (transparent tax, fort & famine rules)
     var provinces = state.provinces.map((p) {
-      if (p.ownerId != state.playerKingdomId) {
-        final owner = kingdoms.firstWhere((k) => k.id == p.ownerId);
-        final aiTaxDelta = switch (owner.taxLevel) {
-          TaxLevel.low => -3,
-          TaxLevel.balanced => -1,
-          TaxLevel.harsh => 4,
-        };
-        return p.copyWith(
-          unrest: p.unrest + aiTaxDelta + rng.rangeInt(-2, 2),
-        );
-      }
+      final owner = kingdoms.firstWhere(
+        (k) => k.id == p.ownerId,
+        orElse: () => kingdoms.first,
+      );
+      final taxUnrest = switch (owner.taxLevel) {
+        TaxLevel.low => -4,
+        TaxLevel.balanced => -1,
+        TaxLevel.harsh => 7,
+      };
+      final faminePenalty = owner.grain <= 0 ? 10 : 0;
+      final winterPenalty = newSeason == 'Winter' && owner.grain < 40 ? 2 : 0;
       final fortRelief = -p.fortLevel;
-      final delta = taxUnrest +
-          faminePenalty +
-          fortRelief +
-          dreadRelief +
-          rng.rangeInt(-1, 2);
+      final delta =
+          taxUnrest + faminePenalty + winterPenalty + fortRelief + rng.rangeInt(-1, 2);
       return p.copyWith(unrest: p.unrest + delta);
     }).toList();
 
-    // 3. Smart AI Fortification — Paranoid & wealthy AI kingdoms fortify borders
-    for (var i = 0; i < kingdoms.length; i++) {
-      final k = kingdoms[i];
-      if (k.isPlayer) continue;
-      final fortThreshold = k.personality == AiPersonality.paranoid ? 140 : 230;
-      if (k.treasury >= fortThreshold && rng.chance(0.35)) {
-        final upgradable = provinces
-            .where((p) => p.ownerId == k.id && p.fortLevel < 4)
-            .toList();
-        if (upgradable.isNotEmpty) {
-          final target = rng.pick(upgradable);
-          final cost = target.fortLevel * 85;
-          if (k.treasury >= cost) {
-            kingdoms[i] = k.copyWith(treasury: k.treasury - cost);
-            provinces = provinces
-                .map(
-                  (p) => p.id == target.id
-                      ? p.copyWith(fortLevel: p.fortLevel + 1, unrest: p.unrest - 6)
-                      : p,
-                )
-                .toList();
-          }
-        }
-      }
-    }
-
-    // 4. Live AI vs AI Wars & Border Shifts (world changes dynamically around you!)
-    final aiKingdoms = kingdoms.where((k) => !k.isPlayer).toList();
-    if (aiKingdoms.length >= 2 && nextTurn >= 3 && rng.chance(0.20)) {
-      final attackers = aiKingdoms
-          .where((k) =>
-              k.personality == AiPersonality.expansionist || k.manpower >= 1200)
-          .toList();
-      if (attackers.isNotEmpty) {
-        final att = rng.pick(attackers);
-        final targets = aiKingdoms.where((k) => k.id != att.id).toList();
-        final def = rng.pick(targets);
-        final defProvs = provinces.where((p) => p.ownerId == def.id).toList();
-        if (defProvs.length >= 2) {
-          final attRuler = state.rulers.firstWhere((r) => r.id == att.rulerId);
-          final defRuler = state.rulers.firstWhere((r) => r.id == def.rulerId);
-          final attPower = att.manpower + attRuler.war * 85;
-          final defPower = def.manpower + defRuler.war * 85 + 220;
-          if (rng.chance((attPower / (attPower + defPower)).clamp(0.25, 0.72))) {
-            final seized = rng.pick(defProvs);
-            provinces = provinces
-                .map(
-                  (p) => p.id == seized.id
-                      ? p.copyWith(ownerId: att.id, unrest: 34)
-                      : p,
-                )
-                .toList();
-            kingdoms = kingdoms.map((k) {
-              if (k.id == att.id) {
-                return k.copyWith(
-                  manpower: k.manpower - 160,
-                  prestige: k.prestige + 18,
-                );
-              }
-              if (k.id == def.id) {
-                return k.copyWith(manpower: k.manpower - 210);
-              }
-              return k;
-            }).toList();
-            newChronicles.insert(
-              0,
-              ChronicleEvent(
-                id: 'aivai_${nextTurn}_${seized.id}',
-                turn: nextTurn,
-                year: newYear,
-                season: newSeason,
-                title: '${att.name} Seizes ${seized.name}',
-                summary:
-                    'Riders report ${att.name} broke the defenses of ${def.name} and claimed ${seized.name}. The balance of power shifts.',
-                tone: EventTone.diplomacy,
-              ),
-            );
-          }
-        }
-      }
-    }
-
-    // 5. Player rebellion threshold check
+    // 3. Check rebellion threshold (clearly reported with atmospheric context)
     final highUnrest = provinces
         .where((p) => p.ownerId == state.playerKingdomId && p.unrest >= 78)
         .toList();
@@ -192,61 +125,93 @@ class SimulationEngine {
           season: newSeason,
           title: 'Unrest Erupts in ${targetProv.name}',
           summary:
-              'High unrest (${targetProv.unrest}%) sparked a local uprising. Open Realm to grant Amnesty or execute traitors.',
+              'Despair over taxes and shortages (${targetProv.unrest}% unrest) sparked an uprising in ${targetProv.name}.',
           tone: EventTone.danger,
         ),
       );
       provinces = provinces
-          .map(
-            (p) => p.id == targetProv.id
-                ? p.copyWith(
-                    unrest: 45,
-                    population: (p.population * 0.94).round(),
-                  )
-                : p,
-          )
+          .map((p) => p.id == targetProv.id
+              ? p.copyWith(
+                  unrest: 45,
+                  population: (p.population * 0.94).round(),
+                )
+              : p)
           .toList();
     }
 
-    // 6. Remove expired treaties
+    // 4. Remove expired treaties
     final treaties =
         state.treaties.where((t) => t.expiresTurn > nextTurn).toList();
 
-    // 7. Active wars: smart AI counter-pushes every season for longer, tenser wars
+    // 5. Progress active wars, generate skirmishes & simulate AI-vs-AI fronts
     var wars = state.wars.map((w) {
-      final enemyId =
-          w.attackerId == state.playerKingdomId ? w.defenderId : w.attackerId;
-      final enemy = kingdoms.firstWhere((k) => k.id == enemyId);
-      final enemyRuler = state.rulers.firstWhere((r) => r.id == enemy.rulerId);
-      final counterSwing =
-          (enemyRuler.war >= 10 || enemy.manpower > playerK.manpower)
-              ? rng.rangeInt(4, 11)
-              : rng.rangeInt(1, 6);
-      final signedCounter =
-          w.attackerId == state.playerKingdomId ? -counterSwing : counterSwing;
+      var updated = w;
+      final involvesPlayer = w.attackerId == state.playerKingdomId ||
+          w.defenderId == state.playerKingdomId;
 
-      final updatedScore = w.warScore + signedCounter;
-      final target = provinces.firstWhere((p) => p.id == w.targetProvinceId);
-      final nextBattle = w.pendingBattleTitle ??
-          (rng.chance(0.75) ? 'Counter-push at ${target.name}' : null);
-      return w.copyWith(
-        warScore: updatedScore,
-        pendingBattleTitle: nextBattle,
-      );
+      if (involvesPlayer) {
+        if (updated.pendingBattleTitle == null && rng.chance(0.65)) {
+          final target = provinces.firstWhere(
+            (p) => p.id == updated.targetProvinceId,
+            orElse: () => provinces.first,
+          );
+          updated =
+              updated.copyWith(pendingBattleTitle: 'Skirmish at ${target.name}');
+        }
+      } else {
+        // AI-vs-AI battle resolution powered by real AiSupremeBrain force ratio
+        final attK = kingdoms.firstWhere(
+          (k) => k.id == updated.attackerId,
+          orElse: () => kingdoms.first,
+        );
+        final defK = kingdoms.firstWhere(
+          (k) => k.id == updated.defenderId,
+          orElse: () => kingdoms.first,
+        );
+        final tempState = state.copyWith(
+          turn: nextTurn,
+          kingdoms: kingdoms,
+          provinces: provinces,
+          treaties: treaties,
+          wars: state.wars,
+        );
+        final attPow = AiSupremeBrain.computeMilitaryPower(tempState, attK);
+        final defPow = AiSupremeBrain.computeMilitaryPower(tempState, defK);
+        final ratio = attPow / max(1.0, defPow);
+        final swing = ((ratio - 1.0) * 28).round() + rng.rangeInt(-8, 12);
+        updated = updated.copyWith(warScore: updated.warScore + swing);
+      }
+      return updated;
     }).toList();
 
+    // Resolve completed wars (warScore >= 100 or <= -100)
     final remainingWars = <WarState>[];
+    var currentMemory = memory;
     for (final w in wars) {
       if (w.warScore >= 100 || w.warScore <= -100) {
         final winnerId = w.warScore >= 100 ? w.attackerId : w.defenderId;
-        final target = provinces.firstWhere((p) => p.id == w.targetProvinceId);
+        final loserId = winnerId == w.attackerId ? w.defenderId : w.attackerId;
+        final target = provinces.firstWhere(
+          (p) => p.id == w.targetProvinceId,
+          orElse: () => provinces.first,
+        );
         provinces = provinces
-            .map(
-              (p) => p.id == target.id
-                  ? p.copyWith(ownerId: winnerId, unrest: 28)
-                  : p,
-            )
+            .map((p) => p.id == target.id
+                ? p.copyWith(ownerId: winnerId, unrest: 28)
+                : p)
             .toList();
+        currentMemory = currentMemory.recordEvent(
+          sourceId: loserId,
+          targetId: winnerId,
+          grudgeDelta: 30,
+          turn: nextTurn,
+          reason: 'Lost ${target.name} in war',
+          targetExpansionDelta: 12,
+        );
+        final winnerK = kingdoms.firstWhere(
+          (k) => k.id == winnerId,
+          orElse: () => kingdoms.first,
+        );
         newChronicles.insert(
           0,
           ChronicleEvent(
@@ -256,13 +221,19 @@ class SimulationEngine {
             season: newSeason,
             title: winnerId == state.playerKingdomId
                 ? 'Victory: ${target.name} Annexed!'
-                : 'Defeat: ${target.name} Lost',
+                : (loserId == state.playerKingdomId
+                    ? 'Defeat: ${target.name} Lost'
+                    : '${winnerK.name} Annexes ${target.name}'),
             summary: winnerId == state.playerKingdomId
-                ? 'After a grueling campaign, your banners now fly over ${target.name}.'
-                : 'Enemy forces outlasted your siege and seized ${target.name}.',
+                ? 'Your banners now fly over ${target.name}. Peace returns across the border.'
+                : (loserId == state.playerKingdomId
+                    ? 'Enemy forces forced concessions and seized ${target.name}.'
+                    : '${winnerK.name} raised its standards over ${target.name}, shifting the balance of power.'),
             tone: winnerId == state.playerKingdomId
                 ? EventTone.triumph
-                : EventTone.danger,
+                : (loserId == state.playerKingdomId
+                    ? EventTone.danger
+                    : EventTone.neutral),
           ),
         );
       } else {
@@ -271,65 +242,35 @@ class SimulationEngine {
     }
     wars = remainingWars;
 
-    // 8. Smart AI opportunistic war declarations against player
-    if (wars.isEmpty && nextTurn >= 4 && rng.chance(0.18)) {
-      final aggressors = kingdoms
-          .where((k) =>
-              !k.isPlayer &&
-              (k.relationToPlayer < 15 ||
-                  k.personality == AiPersonality.expansionist))
-          .toList();
-      if (aggressors.isNotEmpty) {
-        final enemy = rng.pick(aggressors);
-        final protected = treaties.any(
-          (t) =>
-              t.involves(enemy.id) &&
-              t.involves(state.playerKingdomId) &&
-              (t.clauses.contains(TreatyClause.truce) ||
-                  t.clauses.contains(TreatyClause.alliance)),
-        );
-        final playerProvs =
-            provinces.where((p) => p.ownerId == state.playerKingdomId).toList();
-        if (!protected && playerProvs.isNotEmpty) {
-          final targetProv = rng.pick(playerProvs);
-          wars.add(
-            WarState(
-              id: 'war_${nextTurn}_${enemy.id}',
-              attackerId: enemy.id,
-              defenderId: state.playerKingdomId,
-              warScore: 0,
-              targetProvinceId: targetProv.id,
-              startedTurn: nextTurn,
-              pendingBattleTitle: 'Frontier Clash at ${targetProv.name}',
-            ),
-          );
-          newChronicles.insert(
-            0,
-            ChronicleEvent(
-              id: 'decl_${nextTurn}_${enemy.id}',
-              turn: nextTurn,
-              year: newYear,
-              season: newSeason,
-              title: '${enemy.name} Declares War!',
-              summary:
-                  'Marching on ${targetProv.name}. Open Diplomacy to command the battle.',
-              tone: EventTone.danger,
-            ),
-          );
-        }
-      }
-    }
+    // 6. Execute v16 36-question Supreme AI Brain for ALL non-player kingdoms
+    final preAiState = state.copyWith(
+      turn: nextTurn,
+      provinces: provinces,
+      kingdoms: kingdoms,
+      treaties: treaties,
+      wars: wars,
+      chronicles: newChronicles,
+      legacy: newLegacy,
+    );
+    final aiStep =
+        AiSupremeSimulationBridge.runAllAiKingdoms(preAiState, currentMemory);
 
-    // 9. Age ruler yearly (every 4 turns) & multi-generation succession
+    kingdoms = List<Kingdom>.from(aiStep.state.kingdoms);
+    provinces = List<Province>.from(aiStep.state.provinces);
+    var postAiTreaties = List<Treaty>.from(aiStep.state.treaties);
+    wars = List<WarState>.from(aiStep.state.wars);
+    final postAiChronicles = List<ChronicleEvent>.from(aiStep.state.chronicles);
+    currentMemory = aiStep.memory;
+
+    // 7. Age ruler yearly (every 4 turns) & handle succession
+    final playerK = kingdoms.firstWhere((k) => k.id == state.playerKingdomId);
     var rulers = state.rulers;
     if (nextTurn % 4 == 0) {
       rulers = rulers
-          .map(
-            (r) => r.copyWith(
-              age: r.age + 1,
-              heirAge: r.heirAge != null ? r.heirAge! + 1 : null,
-            ),
-          )
+          .map((r) => r.copyWith(
+                age: r.age + 1,
+                heirAge: r.heirAge != null ? r.heirAge! + 1 : null,
+              ))
           .toList();
       final pRuler = rulers.firstWhere((r) => r.id == playerK.rulerId);
       if (pRuler.age >= 68 && rng.chance(0.28)) {
@@ -359,7 +300,7 @@ class SimulationEngine {
           heirAge: 1,
         );
         rulers = rulers.map((r) => r.id == pRuler.id ? heir : r).toList();
-        newChronicles.insert(
+        postAiChronicles.insert(
           0,
           ChronicleEvent(
             id: 'succ_$nextTurn',
@@ -375,39 +316,32 @@ class SimulationEngine {
       }
     }
 
-    // 10. Rich world flavor events every 3 seasons
-    if (nextTurn % 3 == 0) {
+    // 8. Periodic flavor event
+    if (nextTurn % 5 == 0) {
       final flavor = rng.pick([
         (
           'Merchant Caravan Arrives',
-          'Silk traders pay toll at your gates (+55 Gold).',
+          'Silk traders pay toll at your gates (+45 Gold).',
           EventTone.triumph,
-          55,
+          45,
           0,
         ),
         (
           'Bountiful Harvest',
-          'Granaries brim before winter frost (+50 Grain).',
+          'Granaries brim before winter frost (+40 Grain).',
           EventTone.triumph,
           0,
-          50,
+          40,
         ),
         (
-          'Bard Sings of Your Reign',
-          'Travelers spread legends across foreign taverns (+12 Prestige).',
+          'Court Whisper',
+          'A rival envoy probed your council for weakness.',
           EventTone.diplomacy,
           0,
           0,
         ),
-        (
-          'Smugglers Apprehended',
-          'Border wardens seize contraband coin at dusk (+40 Gold).',
-          EventTone.triumph,
-          40,
-          0,
-        ),
       ]);
-      newChronicles.insert(
+      postAiChronicles.insert(
         0,
         ChronicleEvent(
           id: 'fl_$nextTurn',
@@ -421,27 +355,31 @@ class SimulationEngine {
       );
       if (flavor.$4 > 0 || flavor.$5 > 0) {
         kingdoms = kingdoms
-            .map(
-              (k) => k.isPlayer
-                  ? k.copyWith(
-                      treasury: k.treasury + flavor.$4,
-                      grain: k.grain + flavor.$5,
-                    )
-                  : k,
-            )
+            .map((k) => k.isPlayer
+                ? k.copyWith(
+                    treasury: k.treasury + flavor.$4,
+                    grain: k.grain + flavor.$5,
+                  )
+                : k)
             .toList();
       }
     }
 
-    return state.copyWith(
+    final finalState = state.copyWith(
       turn: nextTurn,
       provinces: provinces,
       kingdoms: kingdoms,
       rulers: rulers,
-      treaties: treaties,
+      treaties: postAiTreaties,
       wars: wars,
-      chronicles: newChronicles.take(60).toList(),
+      chronicles: postAiChronicles.take(60).toList(),
       legacy: newLegacy,
+    );
+
+    return AiTurnStepResult(
+      state: finalState,
+      memory: currentMemory,
+      decisions: aiStep.decisions,
     );
   }
 
@@ -463,7 +401,6 @@ class SimulationEngine {
         label: 'Fort Garrison (Lvl ${province.fortLevel})',
         delta: -province.fortLevel,
       ),
-      if (owner.dread >= 50) (label: 'High Dread Deterrence', delta: -2),
       if (owner.grain <= 0) (label: 'Granary Famine', delta: 10),
     ];
   }
