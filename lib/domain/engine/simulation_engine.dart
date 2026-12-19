@@ -10,48 +10,63 @@ import '../models/treaty.dart';
 import '../models/war.dart';
 import 'ai_supreme_brain.dart';
 import 'ai_supreme_simulation_bridge.dart';
+import 'relationship_engine.dart';
 
 /// Pure deterministic turn simulator integrated with the v16 36-question
-/// [AiSupremeBrain] and [AiSupremeSimulationBridge].
-///
-/// Handles seasonal economy curves, transparent unrest & rebellion logic,
-/// active war progression & annexations, AI-vs-AI & AI-vs-Player grand
-/// strategy decisions, grudge memory, treaty expiry, dynasty succession,
-/// and atmospheric chronicle dispatches.
+/// [AiSupremeBrain], [AiSupremeSimulationBridge], and 0..100
+/// [RelationshipMatrix].
 class SimulationEngine {
   const SimulationEngine._();
 
   static const _seasons = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
-  /// Lightweight in-session memory cache keyed by game seed so existing callers
-  /// of [advanceTurn] automatically benefit from persistent AI grudges,
-  /// aggressive expansion, spy alert levels, and war exhaustion.
+  /// Lightweight in-session caches keyed by game seed so existing callers
+  /// of [advanceTurn] automatically keep AI grudges and 0..100 relationships.
   static final Map<int, AiMemoryBank> _memoryBySeed = <int, AiMemoryBank>{};
+  static final Map<int, RelationshipMatrix> _relationsBySeed =
+      <int, RelationshipMatrix>{};
 
-  /// Returns the current [AiMemoryBank] tracked for [seed].
   static AiMemoryBank memoryForSeed(int seed) =>
       _memoryBySeed[seed] ?? const AiMemoryBank();
 
-  /// Replaces the cached [AiMemoryBank] for [seed] (used when loading a save).
   static void restoreMemory(int seed, AiMemoryBank memory) {
     _memoryBySeed[seed] = memory;
   }
 
-  /// Clears cached memory for [seed] (used when starting a fresh campaign).
   static void resetMemory(int seed) {
     _memoryBySeed.remove(seed);
   }
 
+  static RelationshipMatrix relationsForSeed(int seed, {GameState? state}) {
+    final existing = _relationsBySeed[seed];
+    if (existing != null) return existing;
+    if (state != null) {
+      final seeded = RelationshipMatrix.fromGameState(state);
+      _relationsBySeed[seed] = seeded;
+      return seeded;
+    }
+    return const RelationshipMatrix();
+  }
+
+  static void restoreRelations(int seed, RelationshipMatrix matrix) {
+    _relationsBySeed[seed] = matrix;
+  }
+
+  static void resetRelations(int seed) {
+    _relationsBySeed.remove(seed);
+  }
+
   /// Backward-compatible turn advance entrypoint wired directly into
-  /// [AiSupremeSimulationBridge].
+  /// [AiSupremeSimulationBridge] and [RelationshipMatrix].
   static GameState advanceTurn(GameState state) {
     final result = advanceTurnWithMemory(state, memoryForSeed(state.seed));
     _memoryBySeed[state.seed] = result.memory;
     return result.state;
   }
 
-  /// Pure functional variant returning the updated [GameState], updated
-  /// [AiMemoryBank], and every [AiDecision] executed this turn.
+  /// Pure functional variant returning updated [GameState], [AiMemoryBank],
+  /// and every [AiDecision] executed this turn, while live-syncing the
+  /// 0..100 [RelationshipMatrix].
   static AiTurnStepResult advanceTurnWithMemory(
     GameState state,
     AiMemoryBank memory,
@@ -62,6 +77,8 @@ class SimulationEngine {
     final newSeason = _seasons[nextTurn % 4];
     final newChronicles = List<ChronicleEvent>.from(state.chronicles);
     final newLegacy = List<LegacyRecord>.from(state.legacy);
+    var currentRelations = _relationsBySeed[state.seed] ??
+        RelationshipMatrix.fromGameState(state);
 
     // Seasonal modifiers (Spring growth, Summer bounty, Autumn trade, Winter attrition)
     final goldSeasonMult = switch (newSeason) {
@@ -105,8 +122,11 @@ class SimulationEngine {
       final faminePenalty = owner.grain <= 0 ? 10 : 0;
       final winterPenalty = newSeason == 'Winter' && owner.grain < 40 ? 2 : 0;
       final fortRelief = -p.fortLevel;
-      final delta =
-          taxUnrest + faminePenalty + winterPenalty + fortRelief + rng.rangeInt(-1, 2);
+      final delta = taxUnrest +
+          faminePenalty +
+          winterPenalty +
+          fortRelief +
+          rng.rangeInt(-1, 2);
       return p.copyWith(unrest: p.unrest + delta);
     }).toList();
 
@@ -155,11 +175,11 @@ class SimulationEngine {
             (p) => p.id == updated.targetProvinceId,
             orElse: () => provinces.first,
           );
-          updated =
-              updated.copyWith(pendingBattleTitle: 'Skirmish at ${target.name}');
+          updated = updated.copyWith(
+            pendingBattleTitle: 'Skirmish at ${target.name}',
+          );
         }
       } else {
-        // AI-vs-AI battle resolution powered by real AiSupremeBrain force ratio
         final attK = kingdoms.firstWhere(
           (k) => k.id == updated.attackerId,
           orElse: () => kingdoms.first,
@@ -207,6 +227,17 @@ class SimulationEngine {
           turn: nextTurn,
           reason: 'Lost ${target.name} in war',
           targetExpansionDelta: 12,
+        );
+        currentRelations = currentRelations.recordEvent(
+          state: state.copyWith(
+            turn: nextTurn,
+            kingdoms: kingdoms,
+            provinces: provinces,
+          ),
+          sourceId: loserId,
+          targetId: winnerId,
+          event: RelationshipEventType.annexedBorderProvince,
+          customReason: 'Annexed ${target.name}',
         );
         final winnerK = kingdoms.firstWhere(
           (k) => k.id == winnerId,
@@ -257,10 +288,38 @@ class SimulationEngine {
 
     kingdoms = List<Kingdom>.from(aiStep.state.kingdoms);
     provinces = List<Province>.from(aiStep.state.provinces);
-    var postAiTreaties = List<Treaty>.from(aiStep.state.treaties);
+    final postAiTreaties = List<Treaty>.from(aiStep.state.treaties);
     wars = List<WarState>.from(aiStep.state.wars);
     final postAiChronicles = List<ChronicleEvent>.from(aiStep.state.chronicles);
     currentMemory = aiStep.memory;
+
+    // 6b. Reflect every AI decision live onto the 0..100 RelationshipMatrix
+    for (final d in aiStep.decisions) {
+      final targetId = d.targetKingdomId;
+      if (targetId == null || targetId == d.actorId) continue;
+      final eventType = switch (d.type) {
+        AiActionType.declareWar => RelationshipEventType.declaredWar,
+        AiActionType.exploitBackstab => RelationshipEventType.backstabAttack,
+        AiActionType.proposePeace ||
+        AiActionType.proposeWhitePeace =>
+          RelationshipEventType.peaceTreaty,
+        AiActionType.formCoalition ||
+        AiActionType.proposeDefensivePact =>
+          RelationshipEventType.defensivePact,
+        AiActionType.proposeTrade => RelationshipEventType.tradeAgreement,
+        AiActionType.conductEspionage => RelationshipEventType.spyCaught,
+        _ => null,
+      };
+      if (eventType != null) {
+        currentRelations = currentRelations.recordEvent(
+          state: aiStep.state,
+          sourceId: targetId,
+          targetId: d.actorId,
+          event: eventType,
+          customReason: d.reason,
+        );
+      }
+    }
 
     // 7. Age ruler yearly (every 4 turns) & handle succession
     final playerK = kingdoms.firstWhere((k) => k.id == state.playerKingdomId);
@@ -365,7 +424,7 @@ class SimulationEngine {
       }
     }
 
-    final finalState = state.copyWith(
+    var finalState = state.copyWith(
       turn: nextTurn,
       provinces: provinces,
       kingdoms: kingdoms,
@@ -374,6 +433,16 @@ class SimulationEngine {
       wars: wars,
       chronicles: postAiChronicles.take(60).toList(),
       legacy: newLegacy,
+    );
+
+    // 9. Advance passive 0..100 relationship drift and sync legacy field
+    currentRelations = currentRelations.advanceTurnDrift(
+      finalState,
+      aiMemory: currentMemory,
+    );
+    _relationsBySeed[state.seed] = currentRelations;
+    finalState = finalState.copyWith(
+      kingdoms: currentRelations.syncLegacyPlayerRelations(finalState),
     );
 
     return AiTurnStepResult(
