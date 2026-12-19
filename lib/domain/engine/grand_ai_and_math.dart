@@ -33,7 +33,7 @@ class ArmyUnit {
     required this.ownerId,
     required this.provinceId,
     required this.troops,
-    required this.morale, // 0..100
+    required this.morale,
     required this.commanderWar,
   });
 
@@ -104,7 +104,7 @@ class TechNode {
   final int tier;
   final String name;
   final String effect;
-  final double researchCost; // Learning points needed
+  final double researchCost;
   final String? requiresId;
 }
 
@@ -112,7 +112,6 @@ class ResearchTree {
   const ResearchTree._();
 
   static const List<TechNode> nodes = [
-    // Civic Branch
     TechNode(
       id: 'coinage',
       branch: TechBranch.civic,
@@ -148,7 +147,6 @@ class ResearchTree {
       researchCost: 680,
       requiresId: 'guild_charters',
     ),
-    // Military Branch
     TechNode(
       id: 'militia_drill',
       branch: TechBranch.military,
@@ -184,7 +182,6 @@ class ResearchTree {
       researchCost: 720,
       requiresId: 'heavy_cavalry',
     ),
-    // Statecraft Branch
     TechNode(
       id: 'royal_scribes',
       branch: TechBranch.statecraft,
@@ -229,8 +226,7 @@ class ResearchTree {
   }
 }
 
-/// Unified pure economic calculations — UI previews and simulation share
-/// this exact single source of truth so numbers NEVER drift or mismatch.
+/// Unified pure economic calculations — single source of truth for UI & sim.
 class EconomyMath {
   const EconomyMath._();
 
@@ -264,9 +260,8 @@ class EconomyMath {
 
     final rawTax = owned.fold<double>(0, (s, p) => s + p.goldYield * 0.55);
     final taxIncome = rawTax * taxMult * ecoBonus * techTax;
-    final tradeIncome =
-        owned.length * 2.2 * techTrade +
-            state.treaties.where((t) => t.involves(kingdom.id)).length * 14.0;
+    final tradeIncome = owned.length * 2.2 * techTrade +
+        state.treaties.where((t) => t.involves(kingdom.id)).length * 14.0;
     final fortUpkeep =
         owned.fold<double>(0, (s, p) => s + max(0, p.fortLevel - 1) * 4.5) *
             upkeepMult;
@@ -276,9 +271,8 @@ class EconomyMath {
 
     final grainGross =
         owned.fold<double>(0, (s, p) => s + p.grainYield * 0.75) * techGrain;
-    final grainUse =
-        owned.fold<double>(0, (s, p) => s + p.population / 320.0) +
-            armies.fold<double>(0, (s, a) => s + a.troops / 180.0);
+    final grainUse = owned.fold<double>(0, (s, p) => s + p.population / 320.0) +
+        armies.fold<double>(0, (s, a) => s + a.troops / 180.0);
     final netGrain = grainGross - grainUse;
 
     final dailyResearch = (1.2 + ruler.learning * 0.28) * techResearch;
@@ -310,12 +304,11 @@ class CombatMath {
     final moraleFactor = 0.55 + (army.morale / 100.0) * 0.55;
     final commanderFactor = 1.0 + (army.commanderWar * 0.03);
     final techDrill = unlockedTech.contains('militia_drill') ? 1.10 : 1.0;
-    final cavalryBonus =
-        (!isDefender &&
-                terrain == Biome.plains &&
-                unlockedTech.contains('heavy_cavalry'))
-            ? 1.18
-            : 1.0;
+    final cavalryBonus = (!isDefender &&
+            terrain == Biome.plains &&
+            unlockedTech.contains('heavy_cavalry'))
+        ? 1.18
+        : 1.0;
     final terrainDefense = isDefender
         ? switch (terrain) {
             Biome.highland => 1.28,
@@ -340,8 +333,20 @@ class CombatMath {
   }
 }
 
-/// Real weighted-utility AI decision maker so rivals play intelligently.
-enum AiAction { lowerTax, raiseTax, fortifyBorder, recruitArmy, attackWeak, peace }
+/// Deep multi-factor weighted-utility AI decision maker with:
+/// - Coalition awareness (won't attack recklessly when threatened)
+/// - Bankruptcy guard (cuts spending if treasury < 60g)
+/// - Peace fatigue & war exhaustion
+/// - Opportunistic alliance seeking & border fortification
+enum AiAction {
+  lowerTax,
+  raiseTax,
+  fortifyBorder,
+  recruitArmy,
+  seekAlliance,
+  attackWeak,
+  peace,
+}
 
 class UtilityAiEngine {
   const UtilityAiEngine._();
@@ -353,26 +358,34 @@ class UtilityAiEngine {
     required int totalTroops,
     required bool atWar,
     required bool hasWeakNeighbor,
+    int warExhaustion = 0,
+    bool threatenedByGiant = false,
   }) {
+    final bankruptRisk = kingdom.treasury < 60 || netGold < -25;
     final scores = <AiAction, double>{
-      AiAction.lowerTax: avgUnrest >= 45 ? avgUnrest * 1.4 : 10,
+      AiAction.lowerTax: avgUnrest >= 45 ? avgUnrest * 1.45 : 10,
       AiAction.raiseTax:
-          (netGold < 0 || kingdom.treasury < 120) && avgUnrest < 40 ? 78 : 12,
-      AiAction.fortifyBorder:
-          kingdom.treasury >= 170 &&
-                  kingdom.personality == AiPersonality.paranoid
-              ? 82
-              : (kingdom.treasury >= 240 ? 52 : 8),
-      AiAction.recruitArmy:
-          totalTroops < 900 && kingdom.treasury >= 110 ? 76 : 22,
-      AiAction.attackWeak:
-          !atWar &&
-                  hasWeakNeighbor &&
-                  totalTroops >= 1000 &&
-                  kingdom.personality == AiPersonality.expansionist
+          (bankruptRisk || kingdom.treasury < 110) && avgUnrest < 42 ? 84 : 12,
+      AiAction.fortifyBorder: !bankruptRisk && kingdom.treasury >= 170
+          ? (kingdom.personality == AiPersonality.paranoid || threatenedByGiant
               ? 88
-              : 15,
-      AiAction.peace: atWar && totalTroops < 400 ? 92 : 0,
+              : 54)
+          : 5,
+      AiAction.recruitArmy:
+          !bankruptRisk && totalTroops < 1000 && kingdom.treasury >= 115
+              ? (threatenedByGiant ? 86 : 74)
+              : 18,
+      AiAction.seekAlliance:
+          !atWar && threatenedByGiant && totalTroops < 1200 ? 90 : 16,
+      AiAction.attackWeak: !atWar &&
+              !bankruptRisk &&
+              !threatenedByGiant &&
+              hasWeakNeighbor &&
+              totalTroops >= 1050
+          ? (kingdom.personality == AiPersonality.expansionist ? 92 : 48)
+          : 10,
+      AiAction.peace:
+          atWar && (totalTroops < 420 || warExhaustion >= 65) ? 96 : 0,
     };
     final best = scores.entries.reduce((a, b) => a.value >= b.value ? a : b);
     return best.key;
