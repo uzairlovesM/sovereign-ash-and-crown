@@ -67,7 +67,7 @@ GameState _miniState() => const GameState(
     );
 
 void main() {
-  testWidgets('SovereignCommandHub renders all 5 wired v17 modules', (tester) async {
+  testWidgets('SovereignCommandHub renders all 7 wired v17 modules', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -82,6 +82,12 @@ void main() {
     expect(find.text('2.5D Grand Atlas'), findsOneWidget);
     expect(find.text('Court Relations (0–100)'), findsOneWidget);
     expect(find.text('Tactical Battle Arena'), findsOneWidget);
+    expect(find.text('World Market & Logistics'), findsOneWidget);
+    expect(find.text('Campaign Timelapse Replay'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Check GitHub Updates'),
+      120,
+    );
     expect(find.text('Full Save Backup (Game + AI)'), findsOneWidget);
     expect(find.text('Check GitHub Updates'), findsOneWidget);
   });
