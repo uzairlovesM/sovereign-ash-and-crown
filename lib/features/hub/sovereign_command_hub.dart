@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
 
+import '../../core/config/app_version.dart';
 import '../../core/persistence/full_save_backup_sheet.dart';
 import '../../core/update/update_dialog.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/province.dart';
 import '../battle/tactical_battle_canvas.dart';
+import '../chronicle/timelapse_replay_screen.dart';
 import '../diplomacy/relationship_matrix_sheet.dart';
 import '../map/atlas_3d_viewer_screen.dart';
+import '../realm/market_economy_sheet.dart';
 
-/// Unified Obsidian & Gold quick-access launcher connecting all v16/v17
+/// Unified Obsidian & Gold quick-access launcher connecting all 7 v17
 /// grand-strategy screens without altering legacy navigation tabs.
 class SovereignCommandHub extends StatelessWidget {
   const SovereignCommandHub({
     super.key,
     required this.state,
     required this.onRestoreSave,
-    this.currentVersion = '17.0.0',
+    this.currentVersion = AppVersion.name,
   });
 
   final GameState state;
@@ -26,18 +29,22 @@ class SovereignCommandHub extends StatelessWidget {
     BuildContext context, {
     required GameState state,
     required ValueChanged<GameState> onRestoreSave,
-    String currentVersion = '17.0.0',
+    String currentVersion = AppVersion.name,
   }) {
     return showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF14110D),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => SovereignCommandHub(
-        state: state,
-        onRestoreSave: onRestoreSave,
-        currentVersion: currentVersion,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.82,
+        child: SovereignCommandHub(
+          state: state,
+          onRestoreSave: onRestoreSave,
+          currentVersion: currentVersion,
+        ),
       ),
     );
   }
@@ -58,7 +65,7 @@ class SovereignCommandHub extends StatelessWidget {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -89,69 +96,94 @@ class SovereignCommandHub extends StatelessWidget {
             const Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Launch 2.5D atlas, 0–100 relations, tactical battle, backups, or updates.',
+                'Launch 2.5D atlas, relations, market, timelapse, battle, backups, or updates.',
                 style: TextStyle(color: muted, fontSize: 12),
               ),
             ),
-            const SizedBox(height: 14),
-            _HubTile(
-              icon: Icons.view_in_ar_rounded,
-              title: '2.5D Grand Atlas',
-              subtitle: 'Zoom-LOD castles, trade caravans, siege smoke & supply check',
-              onTap: () {
-                Navigator.of(context).pop();
-                Atlas3DViewerScreen.open(context, state);
-              },
-            ),
-            _HubTile(
-              icon: Icons.handshake_outlined,
-              title: 'Court Relations (0–100)',
-              subtitle: 'Live scores, trend arrows, multipliers & diplomatic history',
-              onTap: () {
-                Navigator.of(context).pop();
-                RelationshipMatrixSheet.show(context, state);
-              },
-            ),
-            _HubTile(
-              icon: Icons.shield_outlined,
-              title: 'Tactical Battle Arena',
-              subtitle: warProv != null
-                  ? 'Live clash ready at ${warProv.name}'
-                  : 'Run a 2.5D formation skirmish drill',
-              onTap: () {
-                Navigator.of(context).pop();
-                TacticalBattleCanvas.show(
-                  context,
-                  battleTitle: warProv != null
-                      ? 'Battle of ${warProv.name}'
-                      : 'Royal Training Skirmish',
-                  biome: warProv?.biome ?? Biome.plains,
-                  playerTroops: state.playerKingdom.manpower.clamp(300, 3000),
-                  enemyTroops: 850,
-                );
-              },
-            ),
-            _HubTile(
-              icon: Icons.verified_user_outlined,
-              title: 'Full Save Backup (Game + AI)',
-              subtitle: 'Export/import verified JSON including grudges & 0–100 relations',
-              onTap: () {
-                Navigator.of(context).pop();
-                FullSaveBackupSheet.show(
-                  context,
-                  state: state,
-                  onRestore: onRestoreSave,
-                );
-              },
-            ),
-            _HubTile(
-              icon: Icons.system_update_outlined,
-              title: 'Check GitHub Updates',
-              subtitle: 'On-demand download from latest release (v$currentVersion)',
-              onTap: () {
-                Navigator.of(context).pop();
-                UpdateDialog.show(context, currentVersion: currentVersion);
-              },
+            const SizedBox(height: 12),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  _HubTile(
+                    icon: Icons.view_in_ar_rounded,
+                    title: '2.5D Grand Atlas',
+                    subtitle: 'Zoom-LOD castles, trade caravans, siege smoke & supply check',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      Atlas3DViewerScreen.open(context, state);
+                    },
+                  ),
+                  _HubTile(
+                    icon: Icons.handshake_outlined,
+                    title: 'Court Relations (0–100)',
+                    subtitle: 'Live scores, trend arrows, multipliers & diplomatic history',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      RelationshipMatrixSheet.show(context, state);
+                    },
+                  ),
+                  _HubTile(
+                    icon: Icons.shield_outlined,
+                    title: 'Tactical Battle Arena',
+                    subtitle: warProv != null
+                        ? 'Live clash ready at ${warProv.name}'
+                        : 'Run a 2.5D formation skirmish drill',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      TacticalBattleCanvas.show(
+                        context,
+                        battleTitle: warProv != null
+                            ? 'Battle of ${warProv.name}'
+                            : 'Royal Training Skirmish',
+                        biome: warProv?.biome ?? Biome.plains,
+                        playerTroops: state.playerKingdom.manpower.clamp(300, 3000),
+                        enemyTroops: 850,
+                      );
+                    },
+                  ),
+                  _HubTile(
+                    icon: Icons.balance_outlined,
+                    title: 'World Market & Logistics',
+                    subtitle: 'Commodity prices, inflation, active sieges & cut-off supplies',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      MarketEconomySheet.show(context, state);
+                    },
+                  ),
+                  _HubTile(
+                    icon: Icons.history_toggle_off_rounded,
+                    title: 'Campaign Timelapse Replay',
+                    subtitle: 'Animated border history from Year 1142 to Turn ${state.turn}',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      TimelapseReplayScreen.open(context, state);
+                    },
+                  ),
+                  _HubTile(
+                    icon: Icons.verified_user_outlined,
+                    title: 'Full Save Backup (Game + AI)',
+                    subtitle: 'Export/import verified JSON including grudges & 0–100 relations',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      FullSaveBackupSheet.show(
+                        context,
+                        state: state,
+                        onRestore: onRestoreSave,
+                      );
+                    },
+                  ),
+                  _HubTile(
+                    icon: Icons.system_update_outlined,
+                    title: 'Check GitHub Updates',
+                    subtitle: 'On-demand download from latest release (v$currentVersion)',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      UpdateDialog.show(context, currentVersion: currentVersion);
+                    },
+                  ),
+                ],
+              ),
             ),
           ],
         ),
