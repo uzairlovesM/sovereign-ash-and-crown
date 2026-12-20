@@ -10,11 +10,12 @@ import '../models/treaty.dart';
 import '../models/war.dart';
 import 'ai_supreme_brain.dart';
 import 'ai_supreme_simulation_bridge.dart';
+import 'hybrid_world_tick.dart';
 import 'relationship_engine.dart';
 
 /// Pure deterministic turn simulator integrated with the v16 36-question
-/// [AiSupremeBrain], [AiSupremeSimulationBridge], and 0..100
-/// [RelationshipMatrix].
+/// [AiSupremeBrain], [AiSupremeSimulationBridge], 0..100 [RelationshipMatrix],
+/// and v17 [HybridWorldTickEngine].
 class SimulationEngine {
   const SimulationEngine._();
 
@@ -57,7 +58,7 @@ class SimulationEngine {
   }
 
   /// Backward-compatible turn advance entrypoint wired directly into
-  /// [AiSupremeSimulationBridge] and [RelationshipMatrix].
+  /// [AiSupremeSimulationBridge], [RelationshipMatrix], and [HybridWorldTickEngine].
   static GameState advanceTurn(GameState state) {
     final result = advanceTurnWithMemory(state, memoryForSeed(state.seed));
     _memoryBySeed[state.seed] = result.memory;
@@ -66,7 +67,7 @@ class SimulationEngine {
 
   /// Pure functional variant returning updated [GameState], [AiMemoryBank],
   /// and every [AiDecision] executed this turn, while live-syncing the
-  /// 0..100 [RelationshipMatrix].
+  /// 0..100 [RelationshipMatrix] and ticking [HybridWorldTickEngine].
   static AiTurnStepResult advanceTurnWithMemory(
     GameState state,
     AiMemoryBank memory,
@@ -444,6 +445,9 @@ class SimulationEngine {
     finalState = finalState.copyWith(
       kingdoms: currentRelations.syncLegacyPlayerRelations(finalState),
     );
+
+    // 10. Auto-tick v17 Hybrid World Systems (market, sieges, supply BFS, vassals, culture, timelapse)
+    HybridWorldTickEngine.advanceTurn(finalState);
 
     return AiTurnStepResult(
       state: finalState,
