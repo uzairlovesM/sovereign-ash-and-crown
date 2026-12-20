@@ -7,6 +7,7 @@ import '../../domain/models/game_state.dart';
 import '../../domain/models/kingdom.dart';
 import '../../domain/models/province.dart';
 import '../../domain/models/treaty.dart';
+import 'atlas_3d_ultra_layers.dart';
 
 /// User-selectable graphics profile for low-end to flagship Android phones.
 enum AtlasQualityMode { high3D, balanced, batterySaver }
@@ -72,14 +73,16 @@ class AtlasStaticTerrainCache {
   }
 }
 
-/// v18 Living 3D/2.5D Grand Strategy World Atlas Painter.
+/// v19 Living 3D/2.5D Grand Strategy World Atlas Painter.
 ///
 /// Renders: animated ocean waves & shoreline foam, procedural islands & ships,
-/// extruded continental cliff walls & shadows, curved medieval cobblestone
-/// roads/streets, 3D snow-capped mountains, pine/broadleaf forests, farmland
-/// rows, desert dunes & oases, coastal docks, 2.5D castles with village houses,
-/// waving kingdom banners, siege smoke & embers, drifting cloud shadows,
-/// compass rose, and seasonal atmosphere particles.
+/// extruded continental cliff walls & shadows, EU4-style outer realm borders,
+/// winding rivers & stone bridges, curved medieval cobblestone roads/streets,
+/// 3D snow-capped mountains, pine/broadleaf forests, farmland rows, desert
+/// dunes & oases, coastal docks & rotating lighthouses, 2.5D castles with
+/// village houses, waving kingdom banners, live marching armies & clash sparks,
+/// siege smoke & unrest flames, engraved realm/province labels, drifting cloud
+/// shadows, compass rose, seasonal particles, and atmospheric grading.
 class Atlas3DLodPainter extends CustomPainter {
   const Atlas3DLodPainter({
     required this.state,
@@ -116,7 +119,7 @@ class Atlas3DLodPainter extends CustomPainter {
       }
     }
 
-    // 2. Coastal turquoise shallows + animated white shoreline foam
+    // 2. Coastal turquoise shallows + animated white shoreline foam + 3D terrain
     if (cachedTerrain == null || terrainOnlyPass) {
       _paintShorelineFoam(canvas);
       _paintProvinces25D(canvas, kingdomById, lod);
@@ -126,12 +129,16 @@ class Atlas3DLodPainter extends CustomPainter {
 
     if (terrainOnlyPass) return;
 
-    // 3. Curved cobblestone streets/roads linking neighboring provinces
+    // 3. EU4/CK3 outer realm borders
+    Atlas3DUltraLayers.paintOuterRealmBorders(canvas, state, kingdomById, lod);
+
+    // 4. Winding rivers & stone arch bridges + cobblestone roads/streets
+    Atlas3DUltraLayers.paintWindingRiversAndBridges(canvas, state, lod);
     if (lod != AtlasLodTier.farKingdom) {
       _paintRoadsAndStreets(canvas);
     }
 
-    // 4. Selection highlight glow ring
+    // 5. Selection highlight glow ring
     if (selectedProvinceId != null) {
       for (final p in state.provinces) {
         if (p.id == selectedProvinceId && p.polygon.length >= 3) {
@@ -155,37 +162,53 @@ class Atlas3DLodPainter extends CustomPainter {
       }
     }
 
-    // 5. Biome 3D props: snow mountains, pine forests, wheat fields, dunes, docks
+    // 6. Biome 3D props & rotating coastal lighthouses
     _paintBiomeLandmarks3D(canvas, lod);
+    Atlas3DUltraLayers.paintCoastalLighthouses(canvas, state, timeSeconds, lod);
 
-    // 6. Trade routes & moving golden caravans
+    // 7. Trade routes, golden caravans & live marching armies
     if (lod != AtlasLodTier.farKingdom) {
       _paintTradeCaravans(canvas);
     }
+    Atlas3DUltraLayers.paintLiveMarchingArmies(
+      canvas,
+      state,
+      kingdomById,
+      timeSeconds,
+    );
 
-    // 7. Settlements: extruded 2.5D castles + village cottages (or clean dots far out)
+    // 8. Settlements: extruded 2.5D castles + village cottages (or clean dots)
     if (lod == AtlasLodTier.closeTactical3D) {
       _paintCastlesAndVillages25D(canvas, kingdomById, warProvIds);
     } else if (lod == AtlasLodTier.midProvince) {
       _paintMidSettlements(canvas, kingdomById, warProvIds);
     }
 
-    // 8. Active siege smoke & embers
+    // 9. Active siege smoke & rebellion unrest flames
     for (final p in state.provinces) {
       if (warProvIds.contains(p.id)) {
         _paintSiegeSmoke(canvas, p.center);
       }
     }
+    Atlas3DUltraLayers.paintUnrestFlames(canvas, state, timeSeconds, lod);
 
-    // 9. Drifting cloud shadows & seasonal particles (High 3D / Balanced)
+    // 10. Engraved realm/province labels
+    Atlas3DUltraLayers.paintEngravedLabels(canvas, state, lod);
+
+    // 11. Drifting cloud shadows, seasonal particles, grade & vignette
     if (quality == AtlasQualityMode.high3D) {
       _paintCloudShadows(canvas, size);
+      Atlas3DUltraLayers.paintAtmosphericGradeAndVignette(
+        canvas,
+        size,
+        state.season,
+      );
     }
     if (quality != AtlasQualityMode.batterySaver) {
       _paintSeasonalParticles(canvas, size);
     }
 
-    // 10. Engraved nautical compass rose
+    // 12. Engraved nautical compass rose
     _paintCompassRose(canvas, Offset(size.width - 135, size.height - 135));
   }
 
@@ -205,7 +228,6 @@ class Atlas3DLodPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // Subtle rhumb/nautical chart lines
     final gridPaint = Paint()
       ..color = const Color(0x16D4AF37)
       ..strokeWidth = 1.0;
@@ -217,7 +239,6 @@ class Atlas3DLodPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
-    // Animated wave shimmer arcs across ocean
     final wavePaint = Paint()
       ..color = const Color(0x28A7E2F2)
       ..strokeWidth = 1.6
@@ -225,8 +246,8 @@ class Atlas3DLodPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     final waveCount = quality == AtlasQualityMode.batterySaver ? 24 : 52;
     for (var i = 0; i < waveCount; i++) {
-      final bx = ((i * 211.0) % size.width);
-      final by = ((i * 137.0) % size.height);
+      final bx = (i * 211.0) % size.width;
+      final by = (i * 137.0) % size.height;
       final drift = sin(timeSeconds * 0.9 + i * 0.7) * 14.0;
       final path = Path()
         ..moveTo(bx + drift, by)
@@ -256,7 +277,6 @@ class Atlas3DLodPainter extends CustomPainter {
       final ry = 18.0 + (i % 2) * 10.0;
       final foamPulse = sin(timeSeconds * 1.5 + i) * 3.0;
 
-      // Turquoise shallow ring
       canvas.drawOval(
         Rect.fromCenter(
           center: c,
@@ -265,7 +285,6 @@ class Atlas3DLodPainter extends CustomPainter {
         ),
         Paint()..color = const Color(0x3857B8C8),
       );
-      // White animated foam ring
       canvas.drawOval(
         Rect.fromCenter(
           center: c,
@@ -277,23 +296,19 @@ class Atlas3DLodPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0,
       );
-      // Drop shadow cliff
       canvas.drawOval(
         Rect.fromCenter(center: c + const Offset(3, 6), width: rx * 2, height: ry * 2),
         Paint()..color = const Color(0x66000000),
       );
-      // Sandy beach base
       canvas.drawOval(
         Rect.fromCenter(center: c, width: rx * 2, height: ry * 2),
         Paint()..color = const Color(0xFFCBB07D),
       );
-      // Lush green cap
       canvas.drawOval(
         Rect.fromCenter(center: c + const Offset(-1, -2), width: rx * 1.55, height: ry * 1.5),
         Paint()..color = const Color(0xFF4C7A42),
       );
 
-      // Tiny pine trees on islands
       if (lod != AtlasLodTier.farKingdom) {
         _drawTree(canvas, c + const Offset(-8, -3), 0.72);
         _drawTree(canvas, c + const Offset(7, -1), 0.64);
@@ -311,18 +326,15 @@ class Atlas3DLodPainter extends CustomPainter {
       final (a, b) = routes[i];
       final t = (timeSeconds * 0.14 + i * 0.33) % 1.0;
       final pos = Offset.lerp(a, b, t)!;
-      // Wake trail
       canvas.drawCircle(
         Offset.lerp(a, b, (t - 0.03).clamp(0.0, 1.0))!,
         3.5,
         Paint()..color = const Color(0x44FFFFFF),
       );
-      // Hull
       canvas.drawOval(
         Rect.fromCenter(center: pos, width: 12, height: 6),
         Paint()..color = const Color(0xFF5D3A1A),
       );
-      // White sail
       final sail = Path()
         ..moveTo(pos.dx, pos.dy - 10)
         ..lineTo(pos.dx + 7, pos.dy - 2)
@@ -360,7 +372,6 @@ class Atlas3DLodPainter extends CustomPainter {
   ) {
     final drawDepth = quality == AtlasQualityMode.high3D;
 
-    // Multi-layer 3D cliff extrusion skirt + ground shadow
     if (drawDepth) {
       final cliffPaint = Paint()..color = const Color(0xFF473E33);
       final shadowPaint = Paint()..color = const Color(0x5A000000);
@@ -406,7 +417,6 @@ class Atlas3DLodPainter extends CustomPainter {
           ).createShader(path.getBounds()),
       );
 
-      // Engraved province border
       canvas.drawPath(
         path,
         Paint()
@@ -491,26 +501,22 @@ class Atlas3DLodPainter extends CustomPainter {
   void _drawMountainPeak(Canvas canvas, Offset base, double scale) {
     final h = 22.0 * scale;
     final w = 24.0 * scale;
-    // Soft ground shadow
     canvas.drawOval(
       Rect.fromCenter(center: base + Offset(4 * scale, 2), width: w * 1.1, height: 6 * scale),
       Paint()..color = const Color(0x44000000),
     );
-    // Sunlit left face
     final left = Path()
       ..moveTo(base.dx, base.dy - h)
       ..lineTo(base.dx - w / 2, base.dy)
       ..lineTo(base.dx, base.dy + 2)
       ..close();
     canvas.drawPath(left, Paint()..color = const Color(0xFF9C9488));
-    // Shaded right face
     final right = Path()
       ..moveTo(base.dx, base.dy - h)
       ..lineTo(base.dx + w / 2, base.dy)
       ..lineTo(base.dx, base.dy + 2)
       ..close();
     canvas.drawPath(right, Paint()..color = const Color(0xFF635B50));
-    // Snow cap
     final snow = Path()
       ..moveTo(base.dx, base.dy - h)
       ..lineTo(base.dx - w * 0.22, base.dy - h * 0.56)
@@ -521,17 +527,14 @@ class Atlas3DLodPainter extends CustomPainter {
   }
 
   void _drawTree(Canvas canvas, Offset base, double scale) {
-    // Shadow
     canvas.drawOval(
       Rect.fromCenter(center: base + Offset(3 * scale, 2), width: 12 * scale, height: 5 * scale),
       Paint()..color = const Color(0x44000000),
     );
-    // Trunk
     canvas.drawRect(
       Rect.fromCenter(center: base + Offset(0, -2 * scale), width: 2.6 * scale, height: 6 * scale),
       Paint()..color = const Color(0xFF4F341D),
     );
-    // Layered pine canopy (dark base + sunlit top)
     final low = Path()
       ..moveTo(base.dx, base.dy - 14 * scale)
       ..lineTo(base.dx - 7 * scale, base.dy - 3 * scale)
@@ -666,11 +669,9 @@ class Atlas3DLodPainter extends CustomPainter {
           ? Color(owner.colorValue)
           : const Color(0xFFD4AF37);
 
-      // Surrounding tiny village cottages
       _drawCottage(canvas, c + Offset(-w * 0.95, 6));
       _drawCottage(canvas, c + Offset(w * 0.78, 8));
 
-      // Ground shadow
       canvas.drawOval(
         Rect.fromCenter(
           center: c + const Offset(4, 6),
@@ -679,18 +680,14 @@ class Atlas3DLodPainter extends CustomPainter {
         ),
         Paint()..color = const Color(0x66000000),
       );
-
-      // Left sunlit wall
       canvas.drawRect(
         Rect.fromLTWH(c.dx - w / 2, c.dy - h, w * 0.56, h),
         Paint()..color = const Color(0xFFD9D0BF),
       );
-      // Right shaded wall
       canvas.drawRect(
         Rect.fromLTWH(c.dx - w / 2 + w * 0.56, c.dy - h, w * 0.44, h),
         Paint()..color = const Color(0xFF988E7C),
       );
-      // Dark arched gate
       canvas.drawRRect(
         RRect.fromRectAndCorners(
           Rect.fromCenter(center: c + const Offset(-1, -4), width: 6, height: 8),
@@ -699,14 +696,12 @@ class Atlas3DLodPainter extends CustomPainter {
         ),
         Paint()..color = const Color(0xFF282019),
       );
-      // Battlements
       for (var i = 0; i < 3; i++) {
         canvas.drawRect(
           Rect.fromLTWH(c.dx - w / 2 + i * (w / 2.6), c.dy - h - 4, 4, 4),
           Paint()..color = const Color(0xFFE8E0CE),
         );
       }
-      // Flagpole + waving banner
       final poleTop = Offset(c.dx, c.dy - h - 16);
       canvas.drawLine(
         Offset(c.dx, c.dy - h - 2),
